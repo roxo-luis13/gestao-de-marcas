@@ -1,10 +1,21 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { dataHora, numero } from '../formato';
+import { EstadoPasta, esquecerPasta, pastaSuportada } from '../pasta';
 
 const TIPO_NOME: Record<string, string> = { propostas: 'Propostas', pedidos: 'Pedidos', notas: 'Notas fiscais' };
 
-export default function Importacoes({ versao }: { versao: number }) {
+interface Props {
+  versao: number;
+  pasta: EstadoPasta;
+  ocupado: boolean;
+  onConectar: () => void;
+  onArquivos: (f: FileList | null) => void;
+  onReimportar: () => void;
+  onApagado: () => void;
+}
+
+export default function Importacoes({ versao, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
   const [d, setD] = useState<any>(null);
   const [aberta, setAberta] = useState<number | null>(null);
 
@@ -19,14 +30,50 @@ export default function Importacoes({ versao }: { versao: number }) {
       <section className="cartao">
         <h3>Como funciona</h3>
         <p>
-          O app lê a pasta <code>{d.pastaOrigem}</code>. Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para
-          Propostas, Pedidos e Notas Fiscais. Só arquivos novos ou alterados são lidos. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o
-          importado por último: nada fica duplicado.
+          {pasta ? (
+            <>
+              Pasta conectada: <code>{pasta.nome}</code>.{' '}
+            </>
+          ) : (
+            'Nenhuma pasta conectada. '
+          )}
+          Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só
+          arquivos novos ou alterados são lidos. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
+          duplicado.
         </p>
         <p>
-          A importação automática roda de segunda a sexta às 10h00 (Agendador de Tarefas do Windows, configurado pelo <code>Instalar-Agendamento.bat</code>).
-          Também dá para rodar a qualquer hora pelo botão <b>Importar agora</b>.
+          Toda vez que você abre o app, ele confere a pasta e importa o que mudou. Os dados ficam guardados <b>só neste navegador, neste computador</b>. Se
+          você limpar os dados de navegação, basta conectar a pasta de novo para reconstruir tudo.
         </p>
+        <div className="botoes">
+          {pastaSuportada && (
+            <button className="botao" onClick={onConectar} disabled={ocupado}>
+              {pasta ? 'Trocar pasta' : 'Conectar pasta de origem'}
+            </button>
+          )}
+          <label className={`botao ${ocupado ? 'desabilitado' : ''}`}>
+            Escolher arquivos manualmente…
+            <input type="file" multiple accept=".xlsx,.xlsm" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
+          </label>
+          {pasta && (
+            <button className="botao" onClick={onReimportar} disabled={ocupado} title="Lê todos os arquivos de novo, mesmo sem alteração">
+              Reimportar tudo
+            </button>
+          )}
+          <button
+            className="botao perigo"
+            disabled={ocupado}
+            onClick={async () => {
+              if (!confirm('Apagar todos os dados guardados neste navegador? (as planilhas na pasta não são afetadas)')) return;
+              await api.apagar();
+              await esquecerPasta();
+              location.reload();
+              onApagado();
+            }}
+          >
+            Apagar dados do navegador
+          </button>
+        </div>
       </section>
 
       <section className="cartao">

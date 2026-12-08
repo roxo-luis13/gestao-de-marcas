@@ -186,3 +186,18 @@ tr.detalhe ul { margin: 0; padding-left: 18px; }
   .abas { width: 100%; overflow-x: auto; height: 40px; }
   main { padding: 12px; }
 }
+
+/* ---------- versão navegador ---------- */
+.faixa.info { background: var(--info-fundo); color: var(--texto-1); flex-wrap: wrap; }
+.progresso { display: inline-flex; align-items: center; gap: 8px; color: var(--texto-2); font-size: 13px; max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.giro { width: 14px; height: 14px; border: 2px solid var(--borda); border-top-color: var(--primaria); border-radius: 50%; animation: giro 0.8s linear infinite; flex: none; }
+@keyframes giro { to { transform: rotate(360deg); } }
+.boas-vindas { max-width: 720px; margin: 40px auto; padding: 28px 32px; }
+.boas-vindas h2 { margin-top: 0; }
+.boas-vindas ol { line-height: 1.8; padding-left: 20px; }
+.boas-vindas .faixa { margin: 12px 0; }
+.botao.grande { padding: 11px 20px; font-size: 15px; margin: 8px 0 4px; }
+.botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.botao.perigo { color: var(--ruim); }
+.botao.desabilitado { opacity: 0.5; pointer-events: none; }
+label.botao { cursor: pointer; }

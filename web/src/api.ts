@@ -1,3 +1,4 @@
+// Ponte entre as telas e o "motor" (banco + consultas) que roda num Web Worker no navegador.
 export type Tipo = 'propostas' | 'pedidos' | 'notas';
 
 export interface Filtro {
@@ -7,31 +8,52 @@ export interface Filtro {
   campos?: Record<string, string[]>;
 }
 
-async function get<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.erro || r.statusText);
-  return j as T;
+const worker = new Worker(new URL('./motor/worker.js', import.meta.url), { type: 'module' });
+let seq = 0;
+const pendentes = new Map<number, { ok: (v: any) => void; falha: (e: Error) => void; progresso?: (t: string) => void }>();
+
+worker.onmessage = (e) => {
+  const { id, ok, res, erro, progresso } = e.data;
+  const p = pendentes.get(id);
+  if (!p) return;
+  if (progresso !== undefined) return p.progresso?.(progresso);
+  pendentes.delete(id);
+  ok ? p.ok(res) : p.falha(new Error(erro));
+};
+
+function chamar<T = any>(fn: string, args: any[] = [], opts: { transferir?: Transferable[]; progresso?: (t: string) => void } = {}): Promise<T> {
+  const id = ++seq;
+  return new Promise<T>((ok, falha) => {
+    pendentes.set(id, { ok, falha, progresso: opts.progresso });
+    worker.postMessage({ id, fn, args }, opts.transferir ?? []);
+  });
 }
 
-const q = (f: Filtro) => `f=${encodeURIComponent(JSON.stringify(f))}`;
+export interface ArquivoOrigem {
+  nome: string;
+  tamanho: number;
+  modificado: string;
+  buffer?: ArrayBuffer;
+}
 
 export const api = {
-  meta: (t: Tipo) => get<any>(`/api/${t}/meta`),
-  resumo: (t: Tipo, f: Filtro) => get<any>(`/api/${t}/resumo?${q(f)}`),
-  insights: (t: Tipo, f: Filtro) => get<any[]>(`/api/${t}/insights?${q(f)}`),
-  linhas: (t: Tipo, f: Filtro, p: { pagina: number; porPagina: number; ordem: string; direcao: string }) =>
-    get<any>(`/api/${t}/linhas?${q(f)}&pagina=${p.pagina}&porPagina=${p.porPagina}&ordem=${p.ordem}&direcao=${p.direcao}`),
-  csvUrl: (t: Tipo, f: Filtro) => `/api/${t}/csv?${q(f)}`,
-  importacoes: () => get<any>('/api/importacoes'),
-  importar: async (forcar = false) => {
-    const r = await fetch('/api/importar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ forcar }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.erro || r.statusText);
-    return j;
+  pronto: () => chamar<{ propostas: number; pedidos: number; notas: number }>('pronto'),
+  meta: (t: Tipo) => chamar('meta', [t]),
+  resumo: (t: Tipo, f: Filtro) => chamar('resumo', [t, f]),
+  insights: (t: Tipo, f: Filtro) => chamar<any[]>('insights', [t, f]),
+  linhas: (t: Tipo, f: Filtro, p: { pagina: number; porPagina: number; ordem: string; direcao: string }) => chamar('linhas', [t, f, p]),
+  baixarCsv: async (t: Tipo, f: Filtro) => {
+    const blob = await chamar<Blob>('csv', [t, f]);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${t}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
+  importacoes: () => chamar('importacoes'),
+  verificar: (arquivos: ArquivoOrigem[], forcar = false) => chamar<string[]>('verificar', [arquivos, forcar]),
+  importar: (arquivos: ArquivoOrigem[], opts: { origem: string; forcar?: boolean }, progresso?: (t: string) => void) =>
+    chamar('importar', [arquivos, opts], { transferir: arquivos.map((a) => a.buffer).filter(Boolean) as ArrayBuffer[], progresso }),
+  apagar: () => chamar('apagar'),
 };
