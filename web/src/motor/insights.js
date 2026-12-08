@@ -305,7 +305,7 @@ export function gerarInsights(tipo, f = {}) {
     add(propostasParadas(f));
     add(motivosPerda(r.rankings));
     add(conversaoPor('vendedor', 'vendedor', w));
-    add(conversaoPor('linha', 'linha', w));
+    add(conversaoPor('linha', 'marca', w));
     add(concentracao(tipo, w));
   } else {
     if (tipo === 'pedidos') add(pedidosEmAberto(f));

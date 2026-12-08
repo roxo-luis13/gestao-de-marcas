@@ -187,6 +187,7 @@ export function resumo(tipo, f) {
   } else {
     rankings.fornecedor = ranking(tipo, w, 'fornecedor');
     rankings.uf = ranking(tipo, w, 'uf', 8);
+    if (tipo === 'notas') rankings.operacao = ranking(tipo, w, 'operacao');
     if (tipo === 'pedidos') rankings.status = ranking(tipo, w, 'status');
   }
   return { atual, anterior, mensal, rankings };

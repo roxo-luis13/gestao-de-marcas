@@ -46,7 +46,7 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
   propostas: [
     { chave: 'situacao', titulo: 'Por situação', campo: 'situacao' },
     { chave: 'cliente', titulo: 'Maiores clientes', campo: 'cliente' },
-    { chave: 'linha', titulo: 'Por linha', campo: 'linha' },
+    { chave: 'linha', titulo: 'Por marca', campo: 'linha' },
     { chave: 'vendedor', titulo: 'Por vendedor', campo: 'vendedor' },
     { chave: 'motivo', titulo: 'Motivos de perda', campo: 'motivo' },
   ],
@@ -58,6 +58,7 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
     { chave: 'uf', titulo: 'Por UF', campo: 'uf' },
   ],
   notas: [
+    { chave: 'operacao', titulo: 'Por operação', campo: 'operacao' },
     { chave: 'cliente', titulo: 'Maiores clientes', campo: 'cliente' },
     { chave: 'fornecedor', titulo: 'Por fornecedor', campo: 'fornecedor' },
     { chave: 'vendedor', titulo: 'Por vendedor', campo: 'vendedor' },
