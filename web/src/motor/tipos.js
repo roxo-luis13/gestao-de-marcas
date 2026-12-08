@@ -6,6 +6,23 @@
 
 const limpa = (s) => (s == null ? '' : String(s).replace(/\s+/g, ' ').trim());
 
+/** "LINHA FESTO" / "LINHAS PIAB" → "FESTO" / "PIAB" */
+export const semPrefixoLinha = (s) => (s == null ? s : String(s).replace(/^\s*LINHAS?\s+/i, '').trim() || null);
+
+/**
+ * Operação da nota fiscal a partir do CFOP (os 3 últimos dígitos dizem a natureza;
+ * o primeiro só indica dentro/fora do estado).
+ */
+export function operacaoCfop(cfop) {
+  const c = String(cfop ?? '').replace(/\D/g, '');
+  if (c.length !== 4) return null;
+  const n = c.slice(1);
+  if (['101', '103', '105', '109', '111', '113', '116', '118', '122', '123', '124', '125', '401', '402'].includes(n)) return 'Industrialização';
+  if (['102', '104', '106', '108', '110', '112', '114', '115', '117', '119', '120', '403', '404', '405'].includes(n)) return 'Revenda';
+  if (['933'].includes(n)) return 'Serviço';
+  return 'Outros (remessas, amostras etc.)';
+}
+
 export const TIPOS = {
   propostas: {
     tabela: 'propostas',
@@ -20,8 +37,8 @@ export const TIPOS = {
       { col: 'data_conclusao', header: 'DATACO', tipo: 'data', rotulo: 'Conclusão' },
       { col: 'cliente', header: 'EMPRESA', tipo: 'texto', rotulo: 'Cliente' },
       { col: 'situacao', header: 'POSSIVEL', tipo: 'texto', rotulo: 'Situação' },
-      { col: 'linha', header: 'GRUPO', tipo: 'texto', rotulo: 'Linha' },
-      { col: 'nome_linha', header: 'NOME', tipo: 'texto', rotulo: 'Nome da linha' },
+      { col: 'linha', header: 'GRUPO', tipo: 'texto', rotulo: 'Marca' },
+      { col: 'nome_linha', header: 'NOME', tipo: 'texto', rotulo: 'Marca / ICMS' },
       { col: 'caracteristica', header: 'CARACTE', tipo: 'texto', rotulo: 'Característica' },
       { col: 'vendedor', header: 'VENDEDOR', tipo: 'texto', rotulo: 'Vendedor' },
       { col: 'vendedor_aux', header: 'VENDAUX', tipo: 'texto', rotulo: 'Vendedor aux.' },
@@ -41,6 +58,10 @@ export const TIPOS = {
       { col: 'obs_motivo', header: 'OBSMOTIVO', tipo: 'texto', rotulo: 'Obs. motivo' },
       { col: 'pcm', header: 'PCM', tipo: 'texto', rotulo: 'PCM' },
     ],
+    transformar: (r) => {
+      r.linha = semPrefixoLinha(r.linha);
+      r.nome_linha = semPrefixoLinha(r.nome_linha);
+    },
     derivadas: [
       // Código do cliente no fornecedor que vem no fim do nome (ex.: "SABO WS22108743")
       {
@@ -54,7 +75,7 @@ export const TIPOS = {
     ],
     filtros: [
       { campo: 'situacao', rotulo: 'Situação' },
-      { campo: 'linha', rotulo: 'Linha' },
+      { campo: 'linha', rotulo: 'Marca' },
       { campo: 'vendedor', rotulo: 'Vendedor' },
       { campo: 'vendedor_aux', rotulo: 'Vendedor aux.' },
       { campo: 'caracteristica', rotulo: 'Característica' },
@@ -141,8 +162,9 @@ export const TIPOS = {
       { col: 'vendedor', header: 'VENDEDOR', tipo: 'texto', rotulo: 'Vendedor' },
       { col: 'custo_medio', header: 'Custo Medio', tipo: 'numero', rotulo: 'Custo médio' },
     ],
-    derivadas: [],
+    derivadas: [{ col: 'operacao', rotulo: 'Operação', calc: (r) => operacaoCfop(r.cfop) }],
     filtros: [
+      { campo: 'operacao', rotulo: 'Operação' },
       { campo: 'fornecedor', rotulo: 'Fornecedor' },
       { campo: 'vendedor', rotulo: 'Vendedor' },
       { campo: 'cliente', rotulo: 'Cliente' },
@@ -153,7 +175,7 @@ export const TIPOS = {
       { campo: 'status', rotulo: 'Status' },
     ],
     busca: ['numero', 'cliente', 'cnpj', 'produto', 'descricao'],
-    tabelaColunas: ['data', 'numero', 'cliente', 'cidade', 'uf', 'fornecedor', 'vendedor', 'descricao', 'qtde', 'unitario', 'total'],
+    tabelaColunas: ['data', 'numero', 'operacao', 'cliente', 'cidade', 'uf', 'fornecedor', 'vendedor', 'descricao', 'qtde', 'unitario', 'total'],
   },
 };
 

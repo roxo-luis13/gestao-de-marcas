@@ -46,7 +46,7 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
   propostas: [
     { chave: 'situacao', titulo: 'Por situação', campo: 'situacao' },
     { chave: 'cliente', titulo: 'Maiores clientes', campo: 'cliente' },
-    { chave: 'linha', titulo: 'Por linha', campo: 'linha' },
+    { chave: 'linha', titulo: 'Por marca', campo: 'linha' },
     { chave: 'vendedor', titulo: 'Por vendedor', campo: 'vendedor' },
     { chave: 'motivo', titulo: 'Motivos de perda', campo: 'motivo' },
   ],
@@ -58,6 +58,7 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
     { chave: 'uf', titulo: 'Por UF', campo: 'uf' },
   ],
   notas: [
+    { chave: 'operacao', titulo: 'Por operação', campo: 'operacao' },
     { chave: 'cliente', titulo: 'Maiores clientes', campo: 'cliente' },
     { chave: 'fornecedor', titulo: 'Por fornecedor', campo: 'fornecedor' },
     { chave: 'vendedor', titulo: 'Por vendedor', campo: 'vendedor' },
@@ -71,6 +72,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
   const [filtro, setFiltro] = useState<Filtro | null>(null);
   const [resumo, setResumo] = useState<any>(null);
   const [insights, setInsights] = useState<any[] | null>(null);
+  const [opcoes, setOpcoes] = useState<Record<string, any[]> | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
@@ -96,10 +98,11 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
     const t = setTimeout(() => {
       setCarregando(true);
       setErro(null);
-      Promise.all([api.resumo(tipo, filtro), api.insights(tipo, filtro)])
-        .then(([r, i]) => {
+      Promise.all([api.resumo(tipo, filtro), api.opcoes(tipo, filtro), api.insights(tipo, filtro)])
+        .then(([r, o, i]) => {
           if (cancelado) return;
           setResumo(r);
+          setOpcoes(o);
           setInsights(i);
         })
         .catch((e) => !cancelado && setErro(e.message))
@@ -130,7 +133,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
 
   return (
     <div className={`painel ${carregando ? 'carregando' : ''}`}>
-      <Filtros meta={meta} filtro={filtro} onChange={setFiltro} />
+      <Filtros meta={meta} opcoes={opcoes} filtro={filtro} onChange={setFiltro} />
       {erro && <div className="faixa erro">Erro: {erro}</div>}
       {resumo && (
         <>

@@ -3,7 +3,7 @@
 // O arquivo do banco é guardado no IndexedDB do navegador, no próprio computador.
 import initSqlJs from 'sql.js/dist/sql-wasm-browser.js';
 import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
-import { TIPOS, todasColunas } from './tipos.js';
+import { TIPOS, todasColunas, semPrefixoLinha, operacaoCfop } from './tipos.js';
 import { idbLer, idbGravar, idbApagar } from './idb.js';
 
 const CHAVE = 'banco-sqlite';
@@ -116,8 +116,21 @@ function criarEstrutura(db) {
     nome TEXT PRIMARY KEY, tipo TEXT NOT NULL, hash TEXT NOT NULL, tamanho INTEGER,
     modificado_em TEXT, importado_em TEXT NOT NULL, linhas INTEGER
   )`);
+  migrarDados(db);
   db.exec(`CREATE TABLE IF NOT EXISTS importacoes (
     id INTEGER PRIMARY KEY, inicio TEXT NOT NULL, fim TEXT, origem TEXT, status TEXT, resumo TEXT, detalhes TEXT
   )`);
   liberarComandos();
+}
+
+// Ajusta dados já gravados quando as regras mudam (roda ao abrir; é idempotente)
+function migrarDados(db) {
+  for (const col of ['linha', 'nome_linha']) {
+    const valores = db.prepare(`SELECT DISTINCT "${col}" AS v FROM propostas WHERE "${col}" LIKE 'LINHA%'`).all();
+    const upd = db.prepare(`UPDATE propostas SET "${col}" = ? WHERE "${col}" = ?`);
+    for (const { v } of valores) upd.run(semPrefixoLinha(v), v);
+  }
+  const cfops = db.prepare('SELECT DISTINCT cfop FROM notas WHERE operacao IS NULL').all();
+  const upd = db.prepare('UPDATE notas SET operacao = ? WHERE cfop IS ? AND operacao IS NULL');
+  for (const { cfop } of cfops) upd.run(operacaoCfop(cfop), cfop);
 }
