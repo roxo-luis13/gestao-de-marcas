@@ -1,41 +1,48 @@
 # Gestão de Marcas
 
-App para analisar **propostas**, **pedidos de venda** e **notas fiscais**, direto no navegador.
+App para analisar **propostas**, **pedidos de venda** e **notas fiscais**. Os dados ficam num banco Postgres na
+nuvem (**Neon**, plano gratuito), então qualquer pessoa com o link vê a mesma versão, sem instalar nada.
 
-**Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/> (use o Google Chrome ou o Microsoft Edge)
+**Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/>
 
-## Como usar
+## Como funciona
 
-1. Abra o link acima.
-2. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
-   (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
-3. A primeira leitura leva cerca de 30 segundos. Depois, **toda vez que você abrir o link**, o app confere a pasta
-   e importa só o que mudou. Também dá para clicar em **Atualizar dados** a qualquer momento.
+- **Quem só consulta:** abre o link. Nada para baixar.
+- **Quem atualiza os dados** (quem tem as planilhas): roda a importação no próprio computador. Ela lê
+  `C:\Origem` e envia para o banco só o que mudou. Depois é só clicar em **Recarregar** no app.
 
-## Privacidade
+O site usa um usuário do banco **somente leitura** (`leitura`). A importação usa o usuário dono (`neondb_owner`),
+cuja senha fica só no `.env` do computador de quem importa.
 
-O site só entrega as telas. As planilhas são lidas **no seu computador** e os dados ficam guardados no próprio
-navegador (IndexedDB). Nada é enviado para o GitHub nem para qualquer servidor. Se você limpar os dados de
-navegação, basta conectar a pasta de novo para reconstruir tudo.
+> **Atenção:** a conexão de leitura vai embutida no site publicado. Quem tiver o link consegue **ler** os dados
+> (não alterar nem apagar). Não divulgue o link fora da equipe.
 
-A única exceção é a aba **Assistente IA** (veja abaixo), que só funciona se você configurar uma chave.
+## Configuração (uma vez só, no computador de quem importa)
 
-## Assistente IA
+Precisa do [Node.js](https://nodejs.org) 22 ou mais novo e do [Git](https://git-scm.com).
 
-Na aba **Assistente IA** você pergunta em português sobre seus dados ("quais clientes pararam de comprar?",
-"conversão por vendedor em 2026", "e no ano passado?") e uma IA responde. Dá para escolher entre **DeepSeek**
-(padrão) e **Groq** na tela de configuração.
+1. Baixe o projeto e instale as dependências:
+   ```bash
+   git clone https://github.com/roxo-luis13/gestao-de-marcas.git
+   cd gestao-de-marcas
+   npm install
+   ```
+2. Copie `.env.example` para `.env` e preencha as duas strings de conexão do Neon (painel do Neon → **Connect**,
+   conexão direta, sem pooling):
+   - `DATABASE_URL`: usuário `neondb_owner` (escrita)
+   - `DATABASE_URL_READONLY`: usuário `leitura` (somente leitura)
 
-- **Responde só sobre os dados importados.** Perguntas fora disso são recusadas.
-- **Acesso somente leitura:** a IA só consegue rodar consultas `SELECT` no banco do navegador. Cada consulta feita
-  aparece na resposta para você conferir.
-- **Lembra a conversa:** dá para fazer perguntas de continuação.
-- **Histórico opcional:** as conversas ficam salvas neste navegador (dá para desligar, apagar ou exportar em `.md`).
+   O `.env` está no `.gitignore` e **nunca** deve ir para o GitHub.
+3. Crie as tabelas: `npm run migrar`. As tabelas são criadas pelo `neondb_owner`, e o usuário `leitura`
+   recebe permissão de `SELECT` automaticamente (inclusive nas tabelas criadas por migrations futuras).
+4. Importe as planilhas: dê dois cliques em `importar.bat` ou rode `npm run importar -- "C:\Origem"`.
+   Para reenviar tudo, mesmo o que não mudou, acrescente `--tudo`.
+5. No GitHub: **Settings → Secrets and variables → Actions → New repository secret**, nome
+   `DATABASE_URL_READONLY`, valor igual ao do `.env`. Depois rode de novo o workflow **Publicar no GitHub Pages**
+   (aba *Actions*). Use **somente** a conexão de leitura aqui; o build se recusa a publicar com o `neondb_owner`.
 
-Para usar, crie uma chave em <https://platform.deepseek.com> (*API Keys*; a DeepSeek cobra por uso, então adicione
-saldo em *Top up*) ou em <https://console.groq.com>, e cole em **Configurar** dentro do app. A chave
-fica só neste navegador; **nunca coloque a chave no código ou no GitHub**. Ao usar o assistente, **suas perguntas e
-os resultados das consultas** são enviados para o provedor escolhido.
+Para atualizar os dados depois disso: coloque os arquivos novos em `C:\Origem`, rode `importar.bat` e clique em
+**Recarregar** no app.
 
 ## Arquivos de origem
 
@@ -47,24 +54,43 @@ O tipo é reconhecido pelo começo do nome:
 | `geral.pv` | Pedidos de Venda |
 | `geral.nf` | Notas Fiscais |
 
-O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Se a mesma proposta /
-pedido / NF aparecer em mais de um arquivo, vale a versão do arquivo importado por último — nada fica duplicado.
+O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Precisa ser `.xlsx`
+(arquivos `.xls` antigos devem ser salvos de novo como `.xlsx`). Se a mesma proposta / pedido / NF aparecer em mais
+de um arquivo, vale a versão do arquivo importado por último, sem duplicar.
+
+## Assistente IA
+
+Na aba **Assistente IA** você pergunta em português sobre os dados ("quais clientes pararam de comprar?",
+"conversão por vendedor em 2026", "e no ano passado?"). Dá para escolher entre **DeepSeek** (padrão) e **Groq**.
+
+- **Responde só sobre os dados do banco.** Perguntas fora disso são recusadas.
+- **Somente leitura:** a IA só roda `SELECT`, usando o usuário `leitura` (que o próprio banco impede de alterar
+  qualquer coisa, com limite de 30 s por consulta). Cada consulta aparece na resposta para conferência.
+- **Lembra a conversa** e tem **histórico opcional** salvo no navegador.
+
+A chave da IA é de cada pessoa: crie em <https://platform.deepseek.com> (cobrado por uso) ou
+<https://console.groq.com> e cole em **Configurar**. Ela fica só no navegador; **nunca coloque a chave no código ou
+no GitHub**. Ao usar o assistente, as perguntas e os resultados das consultas vão para o provedor escolhido.
+
+## Custos
+
+Tudo foi pensado para o **plano gratuito** do Neon (0,5 GB de armazenamento; os dados de exemplo ocupam ~115 MB) e
+do GitHub Pages. O Neon gratuito não cobra automaticamente: ao chegar no limite, ele avisa ou suspende. Não mude o
+plano no painel do Neon sem querer pagar.
 
 ## Por dentro
 
-Tudo roda no navegador:
-
-- `web/src/motor/` — "motor" que roda num Web Worker
-  - `db.js` — SQLite em WebAssembly (sql.js), salvo no IndexedDB
-  - `importacao.js` — leitura dos Excel (ExcelJS) e gravação sem duplicar
-  - `tipos.js` — colunas, filtros e chaves de cada base
-  - `consultas.js` — filtros, KPIs, séries e rankings
-  - `insights.js` — insights automáticos
-  - `ia.js` — descrição do banco e consultas somente leitura para o assistente
-- `web/src/ia/` — assistente de IA (DeepSeek ou Groq, histórico, Markdown seguro)
-- `web/src/pasta.ts` — acesso à pasta de origem (File System Access API)
+- `migrations/` — esquema do banco (SQL), aplicado por `npm run migrar`
+- `scripts/` — `migrar.mjs`, `importar.mjs` (leitura dos Excel e gravação sem duplicar) e `banco.mjs` (conexão)
+- `web/src/motor/` — roda num Web Worker no navegador
+  - `db.js` — conexão de leitura com o Neon (driver HTTP `@neondatabase/serverless`)
+  - `planilha.js` / `tipos.js` — leitura dos Excel, colunas, filtros e chaves de cada base
+  - `consultas.js`, `insights.js` — filtros, KPIs, séries, rankings e insights
+  - `ia.js` — descrição do banco e validação das consultas do assistente
+- `web/src/ia/` — assistente de IA
 - `web/src/components/` — telas em React + Recharts
 
-A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages.
+A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages, usando o
+segredo `DATABASE_URL_READONLY`.
 
-Desenvolvimento: `npm install` e `npm run dev`.
+Desenvolvimento: com o `.env` preenchido, `npm run dev`.

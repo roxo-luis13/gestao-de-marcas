@@ -6,3 +6,6 @@ dados/
 *.xlsx
 *.xls
 *.log
+.env
+.env.*
+!.env.example

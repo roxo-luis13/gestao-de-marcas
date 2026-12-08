@@ -1,166 +1,92 @@
-// Banco SQLite rodando dentro do navegador (sql.js / WebAssembly).
-// Expõe a mesma interface usada pelas consultas: db.prepare(sql).all/get/run/iterate e db.exec.
-// O arquivo do banco é guardado no IndexedDB do navegador, no próprio computador.
-import initSqlJs from 'sql.js/dist/sql-wasm-browser.js';
-import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
-import { TIPOS, todasColunas, semPrefixoLinha, operacaoCfop } from './tipos.js';
-import { idbLer, idbGravar, idbApagar } from './idb.js';
+// Banco de dados na nuvem (Postgres na Neon), consultado pela internet com o usuário SOMENTE LEITURA.
+// A string de conexão de leitura entra no site na hora do build (variável DATABASE_URL_READONLY);
+// ela nunca fica no repositório. A de escrita nunca chega ao navegador.
+//
+// Consultas pedidas no mesmo instante são juntadas e enviadas numa única chamada (menos espera).
+import { neon, neonConfig } from '@neondatabase/serverless';
 
-const CHAVE = 'banco-sqlite';
-let SQL;
-let bruto; // instância sql.js
-let adaptador;
-const abertos = new Set(); // statements a liberar ao fim de cada chamada
+/* global __DATABASE_URL_READONLY__, __NEON_FETCH_ENDPOINT__ */
+const URL_LEITURA = __DATABASE_URL_READONLY__;
+if (__NEON_FETCH_ENDPOINT__) neonConfig.fetchEndpoint = () => __NEON_FETCH_ENDPOINT__; // só em testes locais
+neonConfig.disableWarningInBrowsers = true;
 
-const valores = (p) => p.map((v) => (v === undefined ? null : v));
+export const bancoConfigurado = !!URL_LEITURA;
+const sql = URL_LEITURA ? neon(URL_LEITURA, { fullResults: true }) : null;
 
-class Comando {
-  constructor(sql) {
-    this.st = bruto.prepare(sql);
-    abertos.add(this);
+const NUMERICOS = new Set([20, 21, 23, 700, 701, 1700]); // int8, int2, int4, float4, float8, numeric
+const MAX_LOTE = 40;
+
+// Converte "?" em $1, $2… (fora de textos entre aspas)
+function placeholders(texto) {
+  let i = 0;
+  let aspas = null;
+  let out = '';
+  for (const ch of texto) {
+    if (aspas) {
+      if (ch === aspas) aspas = null;
+      out += ch;
+    } else if (ch === "'" || ch === '"') {
+      aspas = ch;
+      out += ch;
+    } else if (ch === '?') out += `$${++i}`;
+    else out += ch;
   }
-  all(...p) {
-    const st = this.st;
-    st.bind(valores(p));
-    const out = [];
-    while (st.step()) out.push(st.getAsObject());
-    st.reset();
-    return out;
-  }
-  get(...p) {
-    const st = this.st;
-    st.bind(valores(p));
-    const r = st.step() ? st.getAsObject() : undefined;
-    st.reset();
+  return out;
+}
+
+function converter(res, arrayMode) {
+  const nums = res.fields.map((f) => NUMERICOS.has(f.dataTypeID));
+  const num = (v) => (v == null ? v : typeof v === 'number' ? v : Number(v));
+  if (arrayMode) return { colunas: res.fields.map((f) => f.name), linhas: res.rows.map((r) => r.map((v, i) => (nums[i] ? num(v) : v))) };
+  return res.rows.map((r) => {
+    for (const [i, f] of res.fields.entries()) if (nums[i]) r[f.name] = num(r[f.name]);
     return r;
-  }
-  run(...p) {
-    this.st.run(valores(p));
-    const changes = bruto.getRowsModified();
-    const lastInsertRowid = bruto.exec('SELECT last_insert_rowid()')[0]?.values[0][0];
-    return { changes, lastInsertRowid };
-  }
-  *iterate(...p) {
-    const st = this.st;
-    st.bind(valores(p));
+  });
+}
+
+let fila = [];
+let agendado = false;
+
+async function enviar(lote) {
+  if (lote.length === 1) {
+    const p = lote[0];
     try {
-      while (st.step()) yield st.getAsObject();
-    } finally {
-      st.reset();
+      p.ok(converter(await sql.query(p.texto, p.params, { arrayMode: p.arrayMode }), p.arrayMode));
+    } catch (e) {
+      p.falha(e);
     }
+    return;
   }
-  liberar() {
-    try {
-      this.st.free();
-    } catch {
-      /* já liberado */
-    }
-    abertos.delete(this);
-  }
-}
-
-export async function iniciarBanco() {
-  if (adaptador) return adaptador;
-  SQL = await initSqlJs({ locateFile: () => wasmUrl });
-  const salvo = await idbLer(CHAVE).catch(() => null);
-  bruto = salvo ? new SQL.Database(new Uint8Array(salvo)) : new SQL.Database();
-  adaptador = {
-    prepare: (sql) => new Comando(sql),
-    exec: (sql) => bruto.exec(sql),
-  };
-  criarEstrutura(adaptador);
-  return adaptador;
-}
-
-export function abrirBanco() {
-  if (!adaptador) throw new Error('Banco ainda não carregado');
-  return adaptador;
-}
-
-/** Libera os statements criados durante uma chamada. */
-export function liberarComandos() {
-  for (const c of [...abertos]) c.liberar();
-}
-
-export async function salvarBanco() {
-  liberarComandos();
-  const dados = bruto.export();
-  await idbGravar(CHAVE, dados.buffer);
-  return dados.byteLength;
-}
-
-export async function apagarBanco() {
-  liberarComandos();
-  bruto.close();
-  await idbApagar(CHAVE);
-  bruto = new SQL.Database();
-  criarEstrutura(adaptador);
-}
-
-function criarEstrutura(db) {
-  for (const [tipo, t] of Object.entries(TIPOS)) {
-    const tipoSql = (c) => (c.tipo === 'numero' ? 'REAL' : 'TEXT');
-    db.exec(`CREATE TABLE IF NOT EXISTS ${t.tabela} (
-      id INTEGER PRIMARY KEY,
-      ${todasColunas(tipo).map((c) => `"${c.col}" ${tipoSql(c)}`).join(',\n      ')},
-      arquivo TEXT NOT NULL
-    )`);
-    const existentes = new Set(db.prepare(`PRAGMA table_info(${t.tabela})`).all().map((r) => r.name));
-    for (const c of todasColunas(tipo)) {
-      if (!existentes.has(c.col)) db.exec(`ALTER TABLE ${t.tabela} ADD COLUMN "${c.col}" ${tipoSql(c)}`);
-    }
-    // Poucos índices: o banco fica menor e as consultas em memória já são rápidas
-    for (const c of ['data', 'arquivo', 'cliente']) db.exec(`CREATE INDEX IF NOT EXISTS ix_${t.tabela}_${c} ON ${t.tabela}("${c}")`);
-  }
-  db.exec(`CREATE TABLE IF NOT EXISTS arquivos (
-    nome TEXT PRIMARY KEY, tipo TEXT NOT NULL, hash TEXT NOT NULL, tamanho INTEGER,
-    modificado_em TEXT, importado_em TEXT NOT NULL, linhas INTEGER
-  )`);
-  migrarDados(db);
-  db.exec(`CREATE TABLE IF NOT EXISTS importacoes (
-    id INTEGER PRIMARY KEY, inicio TEXT NOT NULL, fim TEXT, origem TEXT, status TEXT, resumo TEXT, detalhes TEXT
-  )`);
-  liberarComandos();
-}
-
-// Ajusta dados já gravados quando as regras mudam (roda ao abrir; é idempotente)
-function migrarDados(db) {
-  for (const col of ['linha', 'nome_linha']) {
-    const valores = db.prepare(`SELECT DISTINCT "${col}" AS v FROM propostas WHERE "${col}" LIKE 'LINHA%'`).all();
-    const upd = db.prepare(`UPDATE propostas SET "${col}" = ? WHERE "${col}" = ?`);
-    for (const { v } of valores) upd.run(semPrefixoLinha(v), v);
-  }
-  const cfops = db.prepare('SELECT DISTINCT cfop FROM notas WHERE operacao IS NULL').all();
-  const upd = db.prepare('UPDATE notas SET operacao = ? WHERE cfop IS ? AND operacao IS NULL');
-  for (const { cfop } of cfops) upd.run(operacaoCfop(cfop), cfop);
-}
-
-/**
- * Executa uma consulta SOMENTE DE LEITURA (usada pelo assistente de IA).
- * O texto já foi validado em ia.js; aqui o próprio SQLite também bloqueia escrita (query_only).
- */
-export function consultaSomenteLeitura(sql, limite) {
-  bruto.exec('PRAGMA query_only = 1');
-  let st;
   try {
-    st = bruto.prepare(sql);
-    const colunas = st.getColumnNames();
-    const linhas = [];
-    let truncado = false;
-    while (st.step()) {
-      if (linhas.length >= limite) {
-        truncado = true;
-        break;
-      }
-      linhas.push(st.get());
-    }
-    return { colunas, linhas, truncado };
-  } finally {
-    try {
-      st?.free();
-    } catch {
-      /* ignora */
-    }
-    bruto.exec('PRAGMA query_only = 0');
+    const res = await sql.transaction(
+      lote.map((p) => sql.query(p.texto, p.params, { arrayMode: p.arrayMode })),
+      { readOnly: true }
+    );
+    res.forEach((r, i) => lote[i].ok(converter(r, lote[i].arrayMode)));
+  } catch {
+    // se uma consulta do lote falhar, as outras rodam separadas (cada uma com seu próprio erro)
+    await Promise.all(lote.map((p) => enviar([p])));
   }
 }
+
+function descarregar() {
+  agendado = false;
+  const todas = fila;
+  fila = [];
+  for (let i = 0; i < todas.length; i += MAX_LOTE) enviar(todas.slice(i, i + MAX_LOTE));
+}
+
+/** Executa uma consulta; devolve as linhas como objetos. Parâmetros com "?". */
+export function q(texto, params = [], { arrayMode = false } = {}) {
+  if (!sql) return Promise.reject(new Error('Banco de dados não configurado neste site (falta DATABASE_URL_READONLY no build).'));
+  return new Promise((ok, falha) => {
+    fila.push({ texto: params.length ? placeholders(texto) : texto, params, arrayMode, ok, falha });
+    if (!agendado) {
+      agendado = true;
+      setTimeout(descarregar, 0);
+    }
+  });
+}
+
+/** Primeira linha do resultado. */
+export const um = async (texto, params = []) => (await q(texto, params))[0];

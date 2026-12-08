@@ -1,5 +1,5 @@
 // Assistente de IA: conversa com DeepSeek ou Groq direto do navegador (as duas APIs seguem o formato da OpenAI).
-// A IA só tem uma ferramenta: consultar o banco local com SQL somente leitura.
+// A IA só tem uma ferramenta: consultar o banco na nuvem com SQL somente leitura.
 import { api } from '../api';
 
 const MAX_CONSULTAS_POR_PERGUNTA = 12;
@@ -85,12 +85,12 @@ const FERRAMENTAS = [
     function: {
       name: 'consultar_banco',
       description:
-        'Executa UMA consulta SQL (SQLite) somente leitura no banco local com as propostas, pedidos de venda e notas fiscais. ' +
+        'Executa UMA consulta SQL (PostgreSQL) somente leitura no banco da empresa com as propostas, pedidos de venda e notas fiscais. ' +
         'Aceita apenas SELECT ou WITH. Devolve no máximo 200 linhas: prefira agregar (SUM, COUNT, GROUP BY) e usar LIMIT.',
       parameters: {
         type: 'object',
         properties: {
-          sql: { type: 'string', description: 'A consulta SELECT/WITH em SQLite.' },
+          sql: { type: 'string', description: 'A consulta SELECT/WITH em PostgreSQL.' },
           objetivo: { type: 'string', description: 'Em poucas palavras, o que a consulta quer descobrir (mostrado ao usuário).' },
         },
         required: ['sql', 'objetivo'],
@@ -116,7 +116,7 @@ function descreverBanco(esquema: any): string {
 function promptSistema(esquema: any): string {
   return `Você é o assistente de análise de vendas do app "Gestão de Marcas", de uma distribuidora e representante de marcas industriais (como FESTO). Hoje é ${new Date().toLocaleDateString('pt-BR')}.
 
-ESCOPO RESTRITO: responda somente perguntas sobre os dados importados (propostas, pedidos de venda e notas fiscais) do banco local e como interpretá-los para decisões comerciais. Se a pergunta não tiver relação com esses dados, recuse em uma frase gentil e diga o que você pode fazer. Não use conhecimento externo como se fosse dado da empresa.
+ESCOPO RESTRITO: responda somente perguntas sobre os dados importados (propostas, pedidos de venda e notas fiscais) do banco da empresa e como interpretá-los para decisões comerciais. Se a pergunta não tiver relação com esses dados, recuse em uma frase gentil e diga o que você pode fazer. Não use conhecimento externo como se fosse dado da empresa.
 
 COMO TRABALHAR
 - Todo número da resposta deve vir de consultas feitas com a ferramenta consultar_banco nesta conversa. Nunca invente números.
@@ -127,15 +127,16 @@ COMO TRABALHAR
 
 REGRAS DOS DADOS
 - Cada linha é um ITEM de um documento. Para contar documentos: COUNT(DISTINCT numero) (em notas, bloco||'-'||numero). Valores: SUM(total).
-- data = emissão, texto AAAA-MM-DD (use strftime('%Y', data), BETWEEN).
+- data = emissão, texto AAAA-MM-DD (use LEFT(data,4) para o ano, LEFT(data,7) para o mês, BETWEEN para períodos; data::date para contas com datas).
 - propostas.situacao: 'Pedido Vendas' = ganha; 'Perdida' e 'Excluída' = perdidas; o resto = sem decisão. Conversão = ganho ÷ (ganho + perdido), em valor.
 - propostas.margem é % por item; média = SUM(margem*total)/SUM(total). propostas.linha = marca.
 - pedidos.status: 'Faturado' ou 'Aberto'.
 - Custo em pedidos/notas = custo_medio*qtde; margem bruta = 1 − custo ÷ total.
 - notas.operacao: 'Industrialização', 'Revenda', 'Serviço' ou 'Outros (remessas, amostras etc.)'. Faturamento comercial = as três primeiras.
-- Texto vazio é NULL. Para nomes digitados em parte use UPPER(cliente) LIKE '%TERMO%'.
+- Texto vazio é NULL. Para nomes digitados em parte use cliente ILIKE '%termo%'.
+- É PostgreSQL: arredonde com ROUND(valor::numeric, 2); divisão entre inteiros (ex.: COUNT/COUNT) precisa de ::numeric; nomes de coluna com maiúsculas exigem aspas.
 
-BANCO (SQLite):
+BANCO (PostgreSQL):
 ${descreverBanco(esquema)}`;
 }
 
@@ -157,7 +158,7 @@ export interface Resultado {
 }
 
 /**
- * Envia a pergunta e roda o ciclo: a IA pede consultas → o app executa no banco local → devolve o resultado.
+ * Envia a pergunta e roda o ciclo: a IA pede consultas → o app executa no banco → devolve o resultado.
  * O contexto guardado entre perguntas tem só perguntas e respostas (economiza tokens).
  */
 export async function perguntar(historico: Msg[], pergunta: string, ev: Eventos, sinal: AbortSignal): Promise<Resultado> {
