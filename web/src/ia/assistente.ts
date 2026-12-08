@@ -1,20 +1,38 @@
-// Assistente de IA: conversa com um modelo do Groq direto do navegador (API compatível com OpenAI).
+// Assistente de IA: conversa com DeepSeek ou Groq direto do navegador (as duas APIs seguem o formato da OpenAI).
 // A IA só tem uma ferramenta: consultar o banco local com SQL somente leitura.
 import { api } from '../api';
 
-const BASE = 'https://api.groq.com/openai/v1';
 const MAX_CONSULTAS_POR_PERGUNTA = 12;
-const LIMITE_RESULTADO = 12000; // caracteres de cada resultado enviados à IA (o plano gratuito tem limite de tokens)
+const LIMITE_RESULTADO = 12000; // caracteres de cada resultado enviados à IA (limites de tokens dos planos)
 
-// Modelos preferidos (o primeiro disponível na sua conta é o padrão)
-const PREFERIDOS = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b'];
+export type IdProvedor = 'deepseek' | 'groq';
+export const PROVEDORES: Record<IdProvedor, { nome: string; base: string; console: string; prefixoChave: string; preferidos: string[]; ocultar?: RegExp }> = {
+  deepseek: {
+    nome: 'DeepSeek',
+    base: 'https://api.deepseek.com',
+    console: 'platform.deepseek.com',
+    prefixoChave: 'sk-',
+    preferidos: ['deepseek-chat', 'deepseek-reasoner'],
+  },
+  groq: {
+    nome: 'Groq',
+    base: 'https://api.groq.com/openai/v1',
+    console: 'console.groq.com',
+    prefixoChave: 'gsk_',
+    preferidos: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b'],
+    ocultar: /^allam/i,
+  },
+};
 
-const CHAVE_LS = 'gm.ia.chave-groq';
-const MODELO_LS = 'gm.ia.modelo-groq';
-export const lerChave = () => localStorage.getItem(CHAVE_LS) ?? '';
-export const gravarChave = (k: string) => (k ? localStorage.setItem(CHAVE_LS, k.trim()) : localStorage.removeItem(CHAVE_LS));
-export const lerModelo = () => localStorage.getItem(MODELO_LS) ?? '';
-export const gravarModelo = (m: string) => (m ? localStorage.setItem(MODELO_LS, m) : localStorage.removeItem(MODELO_LS));
+const PROVEDOR_LS = 'gm.ia.provedor';
+export const lerProvedor = (): IdProvedor => (localStorage.getItem(PROVEDOR_LS) as IdProvedor) in PROVEDORES ? (localStorage.getItem(PROVEDOR_LS) as IdProvedor) : 'deepseek';
+export const gravarProvedor = (p: IdProvedor) => localStorage.setItem(PROVEDOR_LS, p);
+const gravar = (k: string, v: string) => (v ? localStorage.setItem(k, v.trim()) : localStorage.removeItem(k));
+export const lerChave = (p = lerProvedor()) => localStorage.getItem(`gm.ia.chave-${p}`) ?? '';
+export const gravarChave = (k: string, p = lerProvedor()) => gravar(`gm.ia.chave-${p}`, k);
+export const lerModelo = (p = lerProvedor()) => localStorage.getItem(`gm.ia.modelo-${p}`) ?? '';
+export const gravarModelo = (m: string, p = lerProvedor()) => gravar(`gm.ia.modelo-${p}`, m);
+export const nomeProvedor = (p = lerProvedor()) => PROVEDORES[p].nome;
 
 export type Msg = {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -29,10 +47,11 @@ class ErroApi extends Error {
   }
 }
 
-async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: AbortSignal) {
+async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: AbortSignal, provedor = lerProvedor()) {
+  const nome = PROVEDORES[provedor].nome;
   let r: Response;
   try {
-    r = await fetch(BASE + caminho, {
+    r = await fetch(PROVEDORES[provedor].base + caminho, {
       method: corpo ? 'POST' : 'GET',
       headers: { Authorization: `Bearer ${chave}`, ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined,
@@ -40,7 +59,7 @@ async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: Ab
     });
   } catch (e: any) {
     if (e?.name === 'AbortError') throw e;
-    throw new ErroApi(0, 'Sem conexão com o Groq. Verifique a internet.');
+    throw new ErroApi(0, `Sem conexão com o ${nome}. Verifique a internet.`);
   }
   const json = await r.json().catch(() => null);
   if (!r.ok) throw new ErroApi(r.status, json?.error?.message ?? r.statusText);
@@ -48,10 +67,12 @@ async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: Ab
 }
 
 /** Modelos de texto disponíveis na conta (ignora áudio e moderação). */
-export async function listarModelos(chave = lerChave()): Promise<string[]> {
-  const r = await chamarApi('/models', chave);
+export async function listarModelos(chave = lerChave(), provedor = lerProvedor()): Promise<string[]> {
+  const cfg = PROVEDORES[provedor];
+  const r = await chamarApi('/models', chave, undefined, undefined, provedor);
   const ids: string[] = (r?.data ?? []).filter((m: any) => m.active !== false).map((m: any) => m.id);
-  const texto = ids.filter((id) => !/whisper|tts|guard|playai|orpheus|distil|prompt-guard|compound/i.test(id));
+  const texto = ids.filter((id) => !/whisper|tts|guard|playai|orpheus|distil|prompt-guard|compound/i.test(id) && !cfg.ocultar?.test(id));
+  const PREFERIDOS = cfg.preferidos;
   return texto.sort((a, b) => {
     const pa = PREFERIDOS.indexOf(a), pb = PREFERIDOS.indexOf(b);
     return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || a.localeCompare(b);
@@ -78,7 +99,7 @@ const FERRAMENTAS = [
   },
 ];
 
-// Descrição compacta do banco (o plano gratuito do Groq tem limite de tokens por minuto)
+// Descrição compacta do banco (os planos têm limite de tokens por minuto)
 function descreverBanco(esquema: any): string {
   return esquema.tabelas
     .map((t: any) => {
@@ -141,11 +162,11 @@ export interface Resultado {
  */
 export async function perguntar(historico: Msg[], pergunta: string, ev: Eventos, sinal: AbortSignal): Promise<Resultado> {
   const chave = lerChave();
-  if (!chave) throw new Error('Configure sua chave da API do Groq primeiro.');
+  if (!chave) throw new Error(`Configure sua chave da API do ${nomeProvedor()} primeiro.`);
   let modelo = lerModelo();
   if (!modelo) {
     modelo = (await listarModelos(chave))[0];
-    if (!modelo) throw new Error('Nenhum modelo de texto disponível na sua conta do Groq.');
+    if (!modelo) throw new Error(`Nenhum modelo de texto disponível na sua conta do ${nomeProvedor()}.`);
     gravarModelo(modelo);
   }
   const esquema = await api.iaEsquema();
@@ -164,7 +185,7 @@ export async function perguntar(historico: Msg[], pergunta: string, ev: Eventos,
         tools: FERRAMENTAS,
         tool_choice: semFerramenta ? 'none' : 'auto',
         temperature: 0.2,
-        max_completion_tokens: 4096,
+        max_tokens: 4096,
       },
       sinal
     );
@@ -214,12 +235,14 @@ export async function perguntar(historico: Msg[], pergunta: string, ev: Eventos,
 export function explicarErro(e: any): string {
   if (e?.name === 'AbortError') return 'Resposta interrompida.';
   if (e instanceof ErroApi) {
-    if (e.status === 401) return 'Chave da API do Groq inválida. Confira em Configurar.';
+    const nome = nomeProvedor();
+    if (e.status === 401) return `Chave da API do ${nome} inválida. Confira em Configurar.`;
+    if (e.status === 402) return `Sem saldo na conta do ${nome}. Adicione créditos no site do ${nome}.`;
     if (e.status === 404) return `Modelo indisponível (${e.message}). Escolha outro em Configurar.`;
-    if (e.status === 413) return 'A pergunta ficou grande demais para o limite do seu plano no Groq. Comece uma nova conversa ou escolha outro modelo.';
-    if (e.status === 429) return `Limite de uso do Groq atingido. Aguarde um minuto e tente de novo. (${e.message})`;
+    if (e.status === 413) return `A pergunta ficou grande demais para o limite do seu plano no ${nome}. Comece uma nova conversa ou escolha outro modelo.`;
+    if (e.status === 429) return `Limite de uso do ${nome} atingido. Aguarde um minuto e tente de novo. (${e.message})`;
     if (e.status === 0) return e.message;
-    return `Erro do Groq (${e.status}): ${e.message}`;
+    return `Erro do ${nome} (${e.status}): ${e.message}`;
   }
   return e?.message ?? String(e);
 }
