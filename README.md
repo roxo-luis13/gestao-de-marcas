@@ -1,31 +1,26 @@
 # Gestão de Marcas
 
-App local (roda no seu PC com Windows) para analisar **propostas**, **pedidos de venda** e **notas fiscais**.
-Os dados ficam num banco SQLite dentro da pasta do app (`dados/gestao.db`) — nada vai para a internet.
+App para analisar **propostas**, **pedidos de venda** e **notas fiscais**, direto no navegador.
 
-## Instalação (uma vez)
+**Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/> (use o Google Chrome ou o Microsoft Edge)
 
-1. Instale o **Node.js LTS** em <https://nodejs.org> (avançar, avançar, concluir).
-2. Baixe esta pasta do GitHub (botão **Code → Download ZIP** e descompacte, ou `git clone`).
-   Sugestão: `C:\GestaoMarcas`.
-3. Dê dois cliques em **`Iniciar.bat`**. Na primeira vez ele instala o que precisa (1–2 minutos)
-   e abre o app no navegador em <http://localhost:3000>.
-4. Clique em **Importar agora** para carregar os arquivos de `C:\Origem`.
-5. Dê dois cliques em **`Instalar-Agendamento.bat`** para a importação rodar sozinha
-   **de segunda a sexta às 10h00** (se o PC estiver desligado, roda assim que ligar).
+## Como usar
 
-## Uso no dia a dia
+1. Abra o link acima.
+2. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
+   (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
+3. A primeira leitura leva cerca de 30 segundos. Depois, **toda vez que você abrir o link**, o app confere a pasta
+   e importa só o que mudou. Também dá para clicar em **Atualizar dados** a qualquer momento.
 
-| Arquivo | Para quê |
-|---|---|
-| `Iniciar.bat` | Abre o app. Feche a janela preta para encerrar. |
-| `Importar.bat` | Importa na hora, sem abrir o app (é o que o agendamento chama). |
-| `Instalar-Agendamento.bat` / `Remover-Agendamento.bat` | Liga/desliga a importação automática das 10h. |
-| `Atualizar.bat` | Pega a versão nova do app e recompila as telas. |
+## Privacidade
+
+O site só entrega as telas. As planilhas são lidas **no seu computador** e os dados ficam guardados no próprio
+navegador (IndexedDB). Nada é enviado para o GitHub nem para qualquer servidor. Se você limpar os dados de
+navegação, basta conectar a pasta de novo para reconstruir tudo.
 
 ## Arquivos de origem
 
-O app lê a pasta configurada em `config.json` (padrão `C:\Origem`). O tipo é reconhecido pelo começo do nome:
+O tipo é reconhecido pelo começo do nome:
 
 | Começa com | Vai para |
 |---|---|
@@ -33,27 +28,22 @@ O app lê a pasta configurada em `config.json` (padrão `C:\Origem`). O tipo é 
 | `geral.pv` | Pedidos de Venda |
 | `geral.nf` | Notas Fiscais |
 
-O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho.
-Só arquivos novos ou alterados são lidos. Se a mesma proposta / pedido / NF aparecer em mais de um arquivo,
-vale a versão do arquivo importado por último — nada fica duplicado.
-
-Para trocar a pasta, crie `config.local.json` ao lado do `config.json`:
-
-```json
-{ "pastaOrigem": "D:\\OutraPasta" }
-```
-
-## Backup
-
-Basta copiar a pasta `dados`. Se ela estiver dentro do OneDrive/Google Drive, o backup é automático.
+O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Se a mesma proposta /
+pedido / NF aparecer em mais de um arquivo, vale a versão do arquivo importado por último — nada fica duplicado.
 
 ## Por dentro
 
-- `server/` — Node.js + Express + SQLite embutido do Node (`node:sqlite`) + leitura de Excel (ExcelJS)
+Tudo roda no navegador:
+
+- `web/src/motor/` — "motor" que roda num Web Worker
+  - `db.js` — SQLite em WebAssembly (sql.js), salvo no IndexedDB
+  - `importacao.js` — leitura dos Excel (ExcelJS) e gravação sem duplicar
   - `tipos.js` — colunas, filtros e chaves de cada base
-  - `importar.js` — leitura da pasta e gravação no banco
   - `consultas.js` — filtros, KPIs, séries e rankings
   - `insights.js` — insights automáticos
-- `web/` — telas em React + Recharts (Vite)
+- `web/src/pasta.ts` — acesso à pasta de origem (File System Access API)
+- `web/src/components/` — telas em React + Recharts
 
-Desenvolvimento: `npm install`, `npm start` (API na porta 3000) e `npm run dev` (telas com recarga automática).
+A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages.
+
+Desenvolvimento: `npm install` e `npm run dev`.

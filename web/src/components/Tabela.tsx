@@ -43,9 +43,9 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
           <label className="pequeno">
             <input type="checkbox" checked={todasColunas} onChange={(e) => setTodasColunas(e.target.checked)} /> Todas as colunas
           </label>
-          <a className="botao" href={api.csvUrl(tipo, filtro)}>
+          <button className="botao" onClick={() => api.baixarCsv(tipo, filtro)}>
             Exportar para Excel (CSV)
-          </a>
+          </button>
         </div>
       </div>
       <div className="tabela-rolagem">
