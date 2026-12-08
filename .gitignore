@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+dados/
+*.db
+*.db-*
+*.xlsx
+*.xls
+*.log
+config.local.json
