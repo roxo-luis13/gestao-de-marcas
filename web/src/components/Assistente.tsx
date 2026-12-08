@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { perguntar, explicarErro, custoUsd, lerChave, gravarChave } from '../ia/assistente';
+import { perguntar, explicarErro, lerChave, gravarChave, lerModelo, gravarModelo, listarModelos } from '../ia/assistente';
 import { markdownParaHtml } from '../ia/markdown';
 import {
   Conversa,
@@ -23,36 +23,52 @@ const SUGESTOES = [
 ];
 
 const novoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-const usd = (v?: number) => (v == null ? '' : v < 0.01 ? '< US$ 0,01' : `≈ US$ ${v.toFixed(2).replace('.', ',')}`);
 const dataCurta = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 function Configuracao({ onFechar, podeFechar }: { onFechar: () => void; podeFechar: boolean }) {
   const [chave, setChave] = useState(lerChave());
+  const [modelos, setModelos] = useState<string[] | null>(null);
+  const [modelo, setModelo] = useState(lerModelo());
+  const [estado, setEstado] = useState<{ texto: string; erro?: boolean } | null>(null);
+
+  async function testarESalvar() {
+    setEstado({ texto: 'Conferindo a chave…' });
+    try {
+      const lista = await listarModelos(chave.trim());
+      if (!lista.length) throw new Error('Nenhum modelo de texto disponível nesta conta.');
+      gravarChave(chave);
+      setModelos(lista);
+      const m = lista.includes(modelo) ? modelo : lista[0];
+      setModelo(m);
+      gravarModelo(m);
+      setEstado({ texto: 'Chave válida e salva. Você pode trocar o modelo abaixo.' });
+    } catch (e) {
+      setEstado({ texto: explicarErro(e), erro: true });
+    }
+  }
+
+  useEffect(() => {
+    if (lerChave()) listarModelos().then(setModelos).catch(() => {});
+  }, []);
+
   return (
     <section className="cartao ia-config">
-      <h3>Configurar o assistente de IA</h3>
+      <h3>Configurar o assistente de IA (Groq)</h3>
       <p>
-        O assistente usa o <b>Claude</b>, da Anthropic. Para funcionar, ele precisa de uma <b>chave da API</b> sua:
+        O assistente usa os modelos do <b>Groq</b>. Para funcionar, ele precisa de uma <b>chave da API</b> sua:
       </p>
       <ol>
         <li>
-          Crie uma conta em <b>console.anthropic.com</b> e adicione créditos em <i>Billing</i> (o uso é cobrado por pergunta, normalmente centavos de dólar).
+          Entre em <b>console.groq.com</b> e abra <i>API Keys</i>.
         </li>
         <li>
-          Em <i>API Keys</i>, clique em <i>Create Key</i> e copie a chave (começa com <code>sk-ant-</code>).
+          Clique em <i>Create API Key</i> e copie a chave (começa com <code>gsk_</code>).
         </li>
-        <li>Cole aqui embaixo e salve.</li>
+        <li>Cole aqui embaixo e clique em salvar.</li>
       </ol>
       <div className="ia-chave">
-        <input type="password" placeholder="sk-ant-..." value={chave} onChange={(e) => setChave(e.target.value)} autoComplete="off" spellCheck={false} />
-        <button
-          className="botao primario"
-          disabled={!chave.trim()}
-          onClick={() => {
-            gravarChave(chave);
-            onFechar();
-          }}
-        >
+        <input type="password" placeholder="gsk_..." value={chave} onChange={(e) => setChave(e.target.value)} autoComplete="off" spellCheck={false} />
+        <button className="botao primario" disabled={!chave.trim()} onClick={testarESalvar}>
           Salvar chave
         </button>
         {lerChave() && (
@@ -60,23 +76,44 @@ function Configuracao({ onFechar, podeFechar }: { onFechar: () => void; podeFech
             className="botao"
             onClick={() => {
               gravarChave('');
+              gravarModelo('');
               setChave('');
+              setModelos(null);
+              setEstado(null);
             }}
           >
             Remover chave
           </button>
         )}
-        {podeFechar && (
+        {(podeFechar || !!lerChave()) && (
           <button className="botao link" onClick={onFechar}>
-            Fechar
+            {estado && !estado.erro ? 'Começar a perguntar' : 'Fechar'}
           </button>
         )}
       </div>
+      {estado && <div className={`faixa ${estado.erro ? 'erro' : 'ok'} ia-privacidade`}>{estado.texto}</div>}
+      {modelos && (
+        <label className="ia-modelo">
+          Modelo
+          <select
+            value={modelo}
+            onChange={(e) => {
+              setModelo(e.target.value);
+              gravarModelo(e.target.value);
+            }}
+          >
+            {modelos.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+          <span className="sutil pequeno">O primeiro da lista é o recomendado. Se der erro de limite, experimente outro.</span>
+        </label>
+      )}
       <div className="faixa info ia-privacidade">
         <div>
           <b>Privacidade:</b> a chave fica guardada só neste navegador. Diferente do resto do app (que não envia nada para fora), ao usar o assistente <b>suas perguntas e
-          os resultados das consultas</b> que a IA fizer no banco são enviados para a API da Anthropic para gerar a resposta. Os arquivos Excel não são enviados
-          inteiros, e a IA só consegue <b>ler</b> o banco (não altera nada).
+          os resultados das consultas</b> que a IA fizer no banco são enviados para o Groq para gerar a resposta. Os arquivos Excel não são enviados inteiros, e a IA só
+          consegue <b>ler</b> o banco (não altera nada).
         </div>
       </div>
     </section>
@@ -117,7 +154,11 @@ function RespostaTurno({ t, escrevendo }: { t: Turno; escrevendo?: boolean }) {
           </div>
         )}
         {t.erro && <div className="faixa erro">{t.erro}</div>}
-        {!escrevendo && t.custoUsd != null && <div className="sutil pequeno ia-custo">{usd(t.custoUsd)} nesta resposta</div>}
+        {!escrevendo && t.tokens != null && (
+          <div className="sutil pequeno ia-custo">
+            {t.modelo} · {t.tokens.toLocaleString('pt-BR')} tokens
+          </div>
+        )}
       </div>
     </div>
   );
@@ -162,13 +203,11 @@ export default function Assistente({ versao }: { versao: number }) {
         conversa.mensagens,
         pergunta,
         {
-          texto: (d) => {
-            turno.resposta += d;
+          texto: (t) => {
+            turno.resposta = t;
             atualizar();
           },
           consulta: (c) => {
-            // texto escrito antes de uma consulta é só "pensando alto": começa a resposta de novo
-            turno.resposta = '';
             turno.consultas.push({ ...c });
             atualizar();
           },
@@ -180,8 +219,8 @@ export default function Assistente({ versao }: { versao: number }) {
         },
         ctrl.signal
       );
-      turno.custoUsd = custoUsd(r.uso);
-      if (r.recusa) turno.erro = r.recusa;
+      turno.tokens = r.uso.entrada + r.uso.saida;
+      turno.modelo = r.modelo;
       mensagens = r.mensagens;
     } catch (e) {
       turno.erro = explicarErro(e);

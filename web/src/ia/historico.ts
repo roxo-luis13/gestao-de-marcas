@@ -16,7 +16,8 @@ export interface Turno {
   resposta: string;
   consultas: Consulta[];
   quando: string;
-  custoUsd?: number;
+  tokens?: number;
+  modelo?: string;
   erro?: string;
 }
 

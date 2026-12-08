@@ -23,7 +23,7 @@ A única exceção é a aba **Assistente IA** (veja abaixo), que só funciona se
 ## Assistente IA
 
 Na aba **Assistente IA** você pergunta em português sobre seus dados ("quais clientes pararam de comprar?",
-"conversão por vendedor em 2026", "e no ano passado?") e o Claude, a IA da Anthropic, responde.
+"conversão por vendedor em 2026", "e no ano passado?") e uma IA do **Groq** responde.
 
 - **Responde só sobre os dados importados.** Perguntas fora disso são recusadas.
 - **Acesso somente leitura:** a IA só consegue rodar consultas `SELECT` no banco do navegador. Cada consulta feita
@@ -31,10 +31,9 @@ Na aba **Assistente IA** você pergunta em português sobre seus dados ("quais c
 - **Lembra a conversa:** dá para fazer perguntas de continuação.
 - **Histórico opcional:** as conversas ficam salvas neste navegador (dá para desligar, apagar ou exportar em `.md`).
 
-Para usar, crie uma chave em <https://console.anthropic.com> (*API Keys*), adicione créditos em *Billing* e cole a
-chave em **Configurar**. O uso é cobrado na sua conta da Anthropic, em geral centavos de dólar por pergunta; o app
-mostra uma estimativa em cada resposta. A chave fica só neste navegador. Ao usar o assistente, **suas perguntas e
-os resultados das consultas** são enviados para a API da Anthropic.
+Para usar, crie uma chave em <https://console.groq.com> (*API Keys*) e cole em **Configurar** dentro do app. A chave
+fica só neste navegador; **nunca coloque a chave no código ou no GitHub**. Ao usar o assistente, **suas perguntas e
+os resultados das consultas** são enviados para o Groq.
 
 ## Arquivos de origem
 
@@ -60,7 +59,7 @@ Tudo roda no navegador:
   - `consultas.js` — filtros, KPIs, séries e rankings
   - `insights.js` — insights automáticos
   - `ia.js` — descrição do banco e consultas somente leitura para o assistente
-- `web/src/ia/` — assistente de IA (SDK da Anthropic, histórico, Markdown seguro)
+- `web/src/ia/` — assistente de IA (API do Groq, histórico, Markdown seguro)
 - `web/src/pasta.ts` — acesso à pasta de origem (File System Access API)
 - `web/src/components/` — telas em React + Recharts
 

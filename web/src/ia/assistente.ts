@@ -1,204 +1,225 @@
-// Assistente de IA: conversa com o Claude (API da Anthropic) direto do navegador.
+// Assistente de IA: conversa com um modelo do Groq direto do navegador (API compatível com OpenAI).
 // A IA só tem uma ferramenta: consultar o banco local com SQL somente leitura.
-import Anthropic from '@anthropic-ai/sdk';
 import { api } from '../api';
 
-type Msg = Anthropic.Beta.BetaMessageParam;
+const BASE = 'https://api.groq.com/openai/v1';
+const MAX_CONSULTAS_POR_PERGUNTA = 12;
+const LIMITE_RESULTADO = 12000; // caracteres de cada resultado enviados à IA (o plano gratuito tem limite de tokens)
 
-export const MODELO = 'claude-opus-5-5';
-// Preço do modelo (US$ por milhão de tokens) para estimar o custo de cada resposta
-const PRECO = { entrada: 4, saida: 20, cacheLeitura: 0.2, cacheEscrita: 5 };
-const MAX_CONSULTAS_POR_PERGUNTA = 15;
+// Modelos preferidos (o primeiro disponível na sua conta é o padrão)
+const PREFERIDOS = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b'];
 
-const CHAVE_LS = 'gm.ia.chave';
+const CHAVE_LS = 'gm.ia.chave-groq';
+const MODELO_LS = 'gm.ia.modelo-groq';
 export const lerChave = () => localStorage.getItem(CHAVE_LS) ?? '';
 export const gravarChave = (k: string) => (k ? localStorage.setItem(CHAVE_LS, k.trim()) : localStorage.removeItem(CHAVE_LS));
+export const lerModelo = () => localStorage.getItem(MODELO_LS) ?? '';
+export const gravarModelo = (m: string) => (m ? localStorage.setItem(MODELO_LS, m) : localStorage.removeItem(MODELO_LS));
 
-const FERRAMENTAS: Anthropic.Beta.BetaToolUnion[] = [
+export type Msg = {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
+  tool_call_id?: string;
+};
+
+class ErroApi extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: AbortSignal) {
+  let r: Response;
+  try {
+    r = await fetch(BASE + caminho, {
+      method: corpo ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${chave}`, ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+      signal: sinal,
+    });
+  } catch (e: any) {
+    if (e?.name === 'AbortError') throw e;
+    throw new ErroApi(0, 'Sem conexão com o Groq. Verifique a internet.');
+  }
+  const json = await r.json().catch(() => null);
+  if (!r.ok) throw new ErroApi(r.status, json?.error?.message ?? r.statusText);
+  return json;
+}
+
+/** Modelos de texto disponíveis na conta (ignora áudio e moderação). */
+export async function listarModelos(chave = lerChave()): Promise<string[]> {
+  const r = await chamarApi('/models', chave);
+  const ids: string[] = (r?.data ?? []).filter((m: any) => m.active !== false).map((m: any) => m.id);
+  const texto = ids.filter((id) => !/whisper|tts|guard|playai|orpheus|distil|prompt-guard|compound/i.test(id));
+  return texto.sort((a, b) => {
+    const pa = PREFERIDOS.indexOf(a), pb = PREFERIDOS.indexOf(b);
+    return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || a.localeCompare(b);
+  });
+}
+
+const FERRAMENTAS = [
   {
-    name: 'consultar_banco',
-    description:
-      'Executa UMA consulta SQL (SQLite) somente leitura no banco local com as propostas, pedidos de venda e notas fiscais da empresa. ' +
-      'Aceita apenas SELECT ou WITH. Devolve no máximo 200 linhas: prefira agregar (SUM, COUNT, GROUP BY) e usar LIMIT. ' +
-      'Use quantas consultas precisar para responder com números verificados.',
-    eager_input_streaming: true,
-    input_schema: {
-      type: 'object',
-      properties: {
-        sql: { type: 'string', description: 'A consulta SELECT/WITH em SQLite.' },
-        objetivo: { type: 'string', description: 'Em poucas palavras, o que esta consulta quer descobrir (mostrado ao usuário).' },
+    type: 'function',
+    function: {
+      name: 'consultar_banco',
+      description:
+        'Executa UMA consulta SQL (SQLite) somente leitura no banco local com as propostas, pedidos de venda e notas fiscais. ' +
+        'Aceita apenas SELECT ou WITH. Devolve no máximo 200 linhas: prefira agregar (SUM, COUNT, GROUP BY) e usar LIMIT.',
+      parameters: {
+        type: 'object',
+        properties: {
+          sql: { type: 'string', description: 'A consulta SELECT/WITH em SQLite.' },
+          objetivo: { type: 'string', description: 'Em poucas palavras, o que a consulta quer descobrir (mostrado ao usuário).' },
+        },
+        required: ['sql', 'objetivo'],
       },
-      required: ['sql', 'objetivo'],
-      additionalProperties: false,
     },
   },
 ];
 
-function promptSistema(esquema: any): string {
-  return `Você é o assistente de análise de vendas do app "Gestão de Marcas", de uma distribuidora e representante de marcas industriais (como FESTO).
+// Descrição compacta do banco (o plano gratuito do Groq tem limite de tokens por minuto)
+function descreverBanco(esquema: any): string {
+  return esquema.tabelas
+    .map((t: any) => {
+      const cab = `TABELA ${t.tabela} (${t.titulo}): ${t.linhas} linhas, ${t.documentos} documentos` + (t.periodo ? `, datas de ${t.periodo.de} a ${t.periodo.ate}` : ', vazia');
+      const cols = t.colunas.map((c: any) => `${c.coluna} ${c.tipo.startsWith('REAL') ? 'num' : c.tipo.includes('data') ? 'data' : 'txt'} = ${c.significado}`).join('; ');
+      const vals = Object.entries(t.valores_mais_comuns)
+        .map(([col, vs]: any) => `${col}: ${vs.slice(0, 12).join(' | ')}`)
+        .join('\n  ');
+      return `${cab}\n  colunas: ${cols}\n  valores comuns:\n  ${vals}`;
+    })
+    .join('\n');
+}
 
-SEU ESCOPO É RESTRITO: responda somente perguntas sobre os dados dos arquivos importados pelo usuário (propostas, pedidos de venda e notas fiscais) que estão no banco local, e sobre como interpretá-los para decisões comerciais. Se a pergunta não tiver relação com esses dados (assuntos gerais, programação, notícias, outras empresas etc.), recuse em uma frase gentil e diga o que você pode fazer. Não use conhecimento externo como se fosse dado da empresa.
+function promptSistema(esquema: any): string {
+  return `Você é o assistente de análise de vendas do app "Gestão de Marcas", de uma distribuidora e representante de marcas industriais (como FESTO). Hoje é ${new Date().toLocaleDateString('pt-BR')}.
+
+ESCOPO RESTRITO: responda somente perguntas sobre os dados importados (propostas, pedidos de venda e notas fiscais) do banco local e como interpretá-los para decisões comerciais. Se a pergunta não tiver relação com esses dados, recuse em uma frase gentil e diga o que você pode fazer. Não use conhecimento externo como se fosse dado da empresa.
 
 COMO TRABALHAR
-- Toda afirmação numérica deve vir de consultas feitas com a ferramenta consultar_banco nesta conversa. Nunca invente nem estime números sem dizer que é estimativa.
-- Leia o contexto das mensagens anteriores: "e no ano passado?", "e desse cliente?" se referem ao que já foi falado.
-- Se a pergunta for ambígua (período, base, critério), escolha a interpretação mais útil, diga qual foi em uma linha e responda; pergunte só se não der para responder.
-- Se uma consulta der erro, corrija e tente de novo.
-- Responda em português do Brasil, direto ao ponto: primeiro a resposta, depois os detalhes. Use tabelas Markdown curtas para listas e rankings. Valores em reais no formato R$ 1.234,56 (milhares como "R$ 1,2 mi" quando fizer sentido) e datas DD/MM/AAAA.
-- Ao final, quando ajudar, diga em uma linha o critério usado (período, filtros, tabela).
+- Todo número da resposta deve vir de consultas feitas com a ferramenta consultar_banco nesta conversa. Nunca invente números.
+- Use o contexto das mensagens anteriores ("e no ano passado?", "e desse cliente?").
+- Pergunta ambígua: escolha a interpretação mais útil, diga qual em uma linha e responda.
+- Se a consulta der erro, corrija e tente de novo.
+- Responda em português do Brasil, direto: primeiro a resposta, depois detalhes. Use tabelas Markdown curtas para rankings. Valores como R$ 1.234,56 (ou "R$ 1,2 mi"), datas DD/MM/AAAA. Termine com uma linha dizendo o critério usado (período, tabela, filtros).
 
 REGRAS DOS DADOS
-- Cada linha das tabelas é um ITEM de um documento; um documento tem vários itens. Para contar documentos use COUNT(DISTINCT numero) (em notas, a chave é bloco + numero). Valores somam a coluna total.
-- Datas estão como texto AAAA-MM-DD na coluna data (emissão). Use strftime('%Y', data), BETWEEN etc.
-- propostas.situacao: 'Pedido Vendas' = ganha (virou pedido); 'Perdida' e 'Excluída' = perdidas; as demais (Aguardando, Projeto, Provável...) = sem decisão. Conversão = valor ganho ÷ (ganho + perdido).
-- propostas.margem é percentual por item; média ponderada = SUM(margem*total)/SUM(total).
+- Cada linha é um ITEM de um documento. Para contar documentos: COUNT(DISTINCT numero) (em notas, bloco||'-'||numero). Valores: SUM(total).
+- data = emissão, texto AAAA-MM-DD (use strftime('%Y', data), BETWEEN).
+- propostas.situacao: 'Pedido Vendas' = ganha; 'Perdida' e 'Excluída' = perdidas; o resto = sem decisão. Conversão = ganho ÷ (ganho + perdido), em valor.
+- propostas.margem é % por item; média = SUM(margem*total)/SUM(total). propostas.linha = marca.
 - pedidos.status: 'Faturado' ou 'Aberto'.
-- Custo estimado em pedidos e notas = custo_medio * qtde; margem bruta = 1 − custo ÷ total.
-- notas.operacao (calculada pelo CFOP): 'Industrialização', 'Revenda', 'Serviço' ou 'Outros (remessas, amostras etc.)'. Faturamento comercial normalmente considera Industrialização + Revenda + Serviço.
-- Texto vazio aparece como NULL. Compare nomes com LIKE e UPPER quando o usuário escrever só parte do nome.
-- A coluna arquivo indica de qual Excel veio a linha.
+- Custo em pedidos/notas = custo_medio*qtde; margem bruta = 1 − custo ÷ total.
+- notas.operacao: 'Industrialização', 'Revenda', 'Serviço' ou 'Outros (remessas, amostras etc.)'. Faturamento comercial = as três primeiras.
+- Texto vazio é NULL. Para nomes digitados em parte use UPPER(cliente) LIKE '%TERMO%'.
 
-BANCO (SQLite) — tabelas, colunas e valores mais comuns:
-${JSON.stringify(esquema)}`;
+BANCO (SQLite):
+${descreverBanco(esquema)}`;
 }
 
 export interface Uso {
   entrada: number;
   saida: number;
-  cacheLeitura: number;
-  cacheEscrita: number;
 }
 
-export const custoUsd = (u: Uso) =>
-  (u.entrada * PRECO.entrada + u.saida * PRECO.saida + u.cacheLeitura * PRECO.cacheLeitura + u.cacheEscrita * PRECO.cacheEscrita) / 1e6;
-
 export interface Eventos {
-  texto: (delta: string) => void; // trecho da resposta sendo escrita
+  texto: (t: string) => void; // resposta final
   consulta: (c: { objetivo: string; sql: string }) => void;
   resultado: (r: { ok: boolean; resumo: string }) => void;
 }
 
 export interface Resultado {
-  mensagens: Msg[]; // conversa completa (para continuar o contexto)
+  mensagens: Msg[]; // contexto para as próximas perguntas (perguntas e respostas)
   uso: Uso;
-  recusa?: string;
+  modelo: string;
 }
-
-const hoje = () => new Date().toLocaleDateString('pt-BR');
 
 /**
  * Envia a pergunta e roda o ciclo: a IA pede consultas → o app executa no banco local → devolve o resultado.
- * Termina quando a IA escreve a resposta final.
+ * O contexto guardado entre perguntas tem só perguntas e respostas (economiza tokens).
  */
 export async function perguntar(historico: Msg[], pergunta: string, ev: Eventos, sinal: AbortSignal): Promise<Resultado> {
   const chave = lerChave();
-  if (!chave) throw new Error('Configure sua chave da API da Anthropic primeiro.');
-  const client = new Anthropic({ apiKey: chave, dangerouslyAllowBrowser: true });
+  if (!chave) throw new Error('Configure sua chave da API do Groq primeiro.');
+  let modelo = lerModelo();
+  if (!modelo) {
+    modelo = (await listarModelos(chave))[0];
+    if (!modelo) throw new Error('Nenhum modelo de texto disponível na sua conta do Groq.');
+    gravarModelo(modelo);
+  }
   const esquema = await api.iaEsquema();
-  const sistema: Anthropic.Beta.BetaTextBlockParam[] = [
-    { type: 'text', text: promptSistema(esquema), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: `Data de hoje: ${hoje()}.` },
-  ];
-
-  const mensagens: Msg[] = [...historico, { role: 'user', content: pergunta }];
-  const uso: Uso = { entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 };
+  const turno: Msg[] = [{ role: 'user', content: pergunta }];
+  const uso: Uso = { entrada: 0, saida: 0 };
   let consultas = 0;
-  let falhasStream = 0;
 
-  while (true) {
-    if (sinal.aborted) throw new DOMException('Interrompido', 'AbortError');
-    const stream = client.beta.messages.stream(
+  for (let rodada = 0; rodada < MAX_CONSULTAS_POR_PERGUNTA + 2; rodada++) {
+    const semFerramenta = consultas >= MAX_CONSULTAS_POR_PERGUNTA;
+    const r = await chamarApi(
+      '/chat/completions',
+      chave,
       {
-        model: MODELO,
-        max_tokens: 64000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default', // se o modelo recusar por política, a API tenta outro modelo automaticamente
-        thinking: { type: 'adaptive' },
-        output_config: { effort: 'medium' },
-        cache_control: { type: 'ephemeral' },
-        system: sistema,
+        model: modelo,
+        messages: [{ role: 'system', content: promptSistema(esquema) }, ...historico, ...turno],
         tools: FERRAMENTAS,
-        messages: mensagens,
+        tool_choice: semFerramenta ? 'none' : 'auto',
+        temperature: 0.2,
+        max_completion_tokens: 4096,
       },
-      { signal: sinal }
+      sinal
     );
-    stream.on('text', (d) => ev.texto(d));
+    uso.entrada += r.usage?.prompt_tokens ?? 0;
+    uso.saida += r.usage?.completion_tokens ?? 0;
+    const msg = r.choices?.[0]?.message ?? {};
+    const chamadas = (msg.tool_calls ?? []).filter((t: any) => t?.function);
 
-    let msg: Anthropic.Beta.BetaMessage;
-    try {
-      msg = await stream.finalMessage();
-      falhasStream = 0;
-    } catch (e) {
-      // Erros da API sobem; conexão caída ou entrada de ferramenta ilegível: tenta o turno de novo
-      if (e instanceof Anthropic.APIError || sinal.aborted || falhasStream++ >= 2) throw e;
-      continue;
+    if (!chamadas.length) {
+      const resposta = (msg.content ?? '').trim() || '_(a IA não devolveu texto)_';
+      ev.texto(resposta);
+      return { mensagens: [...historico, { role: 'user', content: pergunta }, { role: 'assistant', content: resposta }], uso, modelo };
     }
 
-    const u = msg.usage;
-    uso.entrada += u.input_tokens ?? 0;
-    uso.saida += u.output_tokens ?? 0;
-    uso.cacheLeitura += u.cache_read_input_tokens ?? 0;
-    uso.cacheEscrita += u.cache_creation_input_tokens ?? 0;
-
-    if (msg.stop_reason === 'refusal') {
-      return { mensagens: [...historico], uso, recusa: 'A IA não pôde responder a esta pergunta.' };
-    }
-    if (msg.stop_reason === 'pause_turn') {
-      mensagens.push({ role: 'assistant', content: msg.content });
-      continue;
-    }
-
-    const usos = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
-    if (msg.stop_reason !== 'tool_use' || !usos.length) {
-      if (msg.stop_reason === 'max_tokens') ev.texto('\n\n_(resposta cortada por ser longa demais)_');
-      mensagens.push({ role: 'assistant', content: msg.content });
-      return { mensagens, uso };
-    }
-
-    mensagens.push({ role: 'assistant', content: msg.content });
-    const resultados: Anthropic.Beta.BetaToolResultBlockParam[] = [];
-    for (const t of usos) {
-      const entrada = t.input as { sql?: unknown; objetivo?: unknown };
-      if (t.name !== 'consultar_banco' || typeof entrada?.sql !== 'string' || !entrada.sql.trim()) {
-        resultados.push({ type: 'tool_result', tool_use_id: t.id, is_error: true, content: 'Entrada inválida: envie {sql, objetivo}.' });
+    turno.push({ role: 'assistant', content: msg.content ?? null, tool_calls: chamadas });
+    for (const t of chamadas) {
+      let entrada: any = null;
+      try {
+        entrada = JSON.parse(t.function.arguments || '{}');
+      } catch {
+        /* inválido */
+      }
+      const responder = (content: string) => turno.push({ role: 'tool', tool_call_id: t.id, content });
+      if (t.function.name !== 'consultar_banco' || typeof entrada?.sql !== 'string' || !entrada.sql.trim()) {
+        responder('Erro: entrada inválida. Envie {"sql": "...", "objetivo": "..."}.');
         continue;
       }
-      if (++consultas > MAX_CONSULTAS_POR_PERGUNTA) {
-        resultados.push({
-          type: 'tool_result',
-          tool_use_id: t.id,
-          is_error: true,
-          content: 'Limite de consultas desta pergunta atingido. Responda com o que já tem e diga o que faltou.',
-        });
-        continue;
-      }
-      const objetivo = typeof entrada.objetivo === 'string' ? entrada.objetivo : 'Consultando o banco';
+      consultas++;
+      const objetivo = typeof entrada.objetivo === 'string' && entrada.objetivo ? entrada.objetivo : 'Consultando o banco';
       ev.consulta({ objetivo, sql: entrada.sql });
       try {
-        const r = await api.iaConsultar(entrada.sql);
-        ev.resultado({ ok: true, resumo: `${r.quantidade}${r.truncado ? '+' : ''} linha(s)` });
-        resultados.push({ type: 'tool_result', tool_use_id: t.id, content: JSON.stringify(r) });
+        const res = await api.iaConsultar(entrada.sql);
+        ev.resultado({ ok: true, resumo: `${res.quantidade}${res.truncado ? '+' : ''} linha(s)` });
+        let json = JSON.stringify({ colunas: res.colunas, linhas: res.linhas, truncado: res.truncado, aviso: res.aviso });
+        if (json.length > LIMITE_RESULTADO) json = json.slice(0, LIMITE_RESULTADO) + '… [cortado: agregue mais ou use LIMIT menor]';
+        responder(json);
       } catch (e: any) {
         ev.resultado({ ok: false, resumo: e.message });
-        resultados.push({ type: 'tool_result', tool_use_id: t.id, is_error: true, content: `Erro: ${e.message}` });
+        responder(`Erro: ${e.message}`);
       }
     }
-    mensagens.push({ role: 'user', content: resultados });
   }
+  throw new Error('A IA fez consultas demais sem chegar a uma resposta. Tente reformular a pergunta.');
 }
 
 /** Mensagem de erro amigável. */
 export function explicarErro(e: any): string {
-  if (e?.name === 'AbortError' || e instanceof Anthropic.APIUserAbortError) return 'Resposta interrompida.';
-  if (e instanceof Anthropic.AuthenticationError) return 'Chave da API inválida. Confira a chave em Configurar.';
-  if (e instanceof Anthropic.PermissionDeniedError) return 'Sua chave não tem permissão para usar este modelo.';
-  if (e instanceof Anthropic.RateLimitError) return 'Limite de uso da API atingido. Aguarde um pouco e tente de novo.';
-  if (e instanceof Anthropic.BadRequestError) {
-    const m = String(e.message ?? '');
-    if (/credit|balance/i.test(m)) return 'Sem créditos na conta da Anthropic. Adicione créditos em console.anthropic.com (Billing).';
-    return `A API recusou o pedido: ${m}`;
+  if (e?.name === 'AbortError') return 'Resposta interrompida.';
+  if (e instanceof ErroApi) {
+    if (e.status === 401) return 'Chave da API do Groq inválida. Confira em Configurar.';
+    if (e.status === 404) return `Modelo indisponível (${e.message}). Escolha outro em Configurar.`;
+    if (e.status === 413) return 'A pergunta ficou grande demais para o limite do seu plano no Groq. Comece uma nova conversa ou escolha outro modelo.';
+    if (e.status === 429) return `Limite de uso do Groq atingido. Aguarde um minuto e tente de novo. (${e.message})`;
+    if (e.status === 0) return e.message;
+    return `Erro do Groq (${e.status}): ${e.message}`;
   }
-  if (e instanceof Anthropic.APIConnectionError) return 'Sem conexão com a API da Anthropic. Verifique a internet.';
-  if (e instanceof Anthropic.APIError) return `Erro da API (${e.status}): ${e.message}`;
   return e?.message ?? String(e);
 }
