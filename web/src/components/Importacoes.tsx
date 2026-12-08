@@ -53,7 +53,7 @@ export default function Importacoes({ versao, pasta, ocupado, onConectar, onArqu
           )}
           <label className={`botao ${ocupado ? 'desabilitado' : ''}`}>
             Escolher arquivos manualmente…
-            <input type="file" multiple accept=".xlsx,.xlsm" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
+            <input type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
           </label>
           {pasta && (
             <button className="botao" onClick={onReimportar} disabled={ocupado} title="Lê todos os arquivos de novo, mesmo sem alteração">

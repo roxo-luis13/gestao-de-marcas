@@ -5,6 +5,8 @@ import { idbLer, idbGravar, idbApagar } from './motor/idb.js';
 
 const CHAVE = 'pasta-origem';
 const ehExcel = (nome: string) => /\.(xlsx|xlsm)$/i.test(nome) && !nome.startsWith('~$');
+// Formatos que o app não lê, mas que têm nome de base conhecida: avisamos em vez de ignorar calado
+const ehFormatoAntigo = (nome: string) => /\.(xls|xlsb|csv)$/i.test(nome) && /^\s*geral[\s._-]*(prop|pv|nf)/i.test(nome) && !nome.startsWith('~$');
 
 export const pastaSuportada = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -32,7 +34,14 @@ export async function esquecerPasta() {
   await idbApagar(CHAVE);
 }
 
-async function importarDeArquivos(lista: { nome: string; file: File }[], origem: string, forcar: boolean, progresso: (t: string) => void) {
+async function importarDeArquivos(lista: { nome: string; file: File }[], origem: string, forcar: boolean, progresso: (t: string) => void, antigos: string[] = []) {
+  const r: any = await importarLista(lista, origem, forcar, progresso);
+  if (!antigos.length) return r;
+  const aviso = `Não consigo ler ${antigos.join(', ')}: abra no Excel e use “Salvar como” → Pasta de Trabalho do Excel (.xlsx).`;
+  return { ...r, status: r.status === 'ok' ? 'com avisos' : r.status, resumo: r.houveMudanca ? `${r.resumo}. ${aviso}` : aviso };
+}
+
+async function importarLista(lista: { nome: string; file: File }[], origem: string, forcar: boolean, progresso: (t: string) => void) {
   const metas: ArquivoOrigem[] = lista.map(({ nome, file }) => ({
     nome,
     tamanho: file.size,
@@ -65,14 +74,18 @@ export async function atualizarDaPasta(opts: { pedirPermissao: boolean; origem: 
 
   progresso(`Procurando arquivos em ${h.name}…`);
   const lista: { nome: string; file: File }[] = [];
+  const antigos: string[] = [];
   for await (const [nome, entrada] of h.entries()) {
-    if (entrada.kind === 'file' && ehExcel(nome)) lista.push({ nome, file: await entrada.getFile() });
+    if (entrada.kind !== 'file') continue;
+    if (ehExcel(nome)) lista.push({ nome, file: await entrada.getFile() });
+    else if (ehFormatoAntigo(nome)) antigos.push(nome);
   }
-  return importarDeArquivos(lista, opts.origem, !!opts.forcar, progresso);
+  return importarDeArquivos(lista, opts.origem, !!opts.forcar, progresso, antigos);
 }
 
 /** Alternativa sem conectar pasta: o usuário escolhe os arquivos. */
 export async function importarArquivosEscolhidos(files: FileList, progresso: (t: string) => void) {
   const lista = [...files].filter((f) => ehExcel(f.name)).map((file) => ({ nome: file.name, file }));
-  return importarDeArquivos(lista, 'arquivos escolhidos', false, progresso);
+  const antigos = [...files].filter((f) => ehFormatoAntigo(f.name)).map((f) => f.name);
+  return importarDeArquivos(lista, 'arquivos escolhidos', false, progresso, antigos);
 }
