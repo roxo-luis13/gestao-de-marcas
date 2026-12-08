@@ -134,3 +134,33 @@ function migrarDados(db) {
   const upd = db.prepare('UPDATE notas SET operacao = ? WHERE cfop IS ? AND operacao IS NULL');
   for (const { cfop } of cfops) upd.run(operacaoCfop(cfop), cfop);
 }
+
+/**
+ * Executa uma consulta SOMENTE DE LEITURA (usada pelo assistente de IA).
+ * O texto já foi validado em ia.js; aqui o próprio SQLite também bloqueia escrita (query_only).
+ */
+export function consultaSomenteLeitura(sql, limite) {
+  bruto.exec('PRAGMA query_only = 1');
+  let st;
+  try {
+    st = bruto.prepare(sql);
+    const colunas = st.getColumnNames();
+    const linhas = [];
+    let truncado = false;
+    while (st.step()) {
+      if (linhas.length >= limite) {
+        truncado = true;
+        break;
+      }
+      linhas.push(st.get());
+    }
+    return { colunas, linhas, truncado };
+  } finally {
+    try {
+      st?.free();
+    } catch {
+      /* ignora */
+    }
+    bruto.exec('PRAGMA query_only = 0');
+  }
+}

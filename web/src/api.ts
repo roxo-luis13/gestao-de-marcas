@@ -57,4 +57,6 @@ export const api = {
   importar: (arquivos: ArquivoOrigem[], opts: { origem: string; forcar?: boolean }, progresso?: (t: string) => void) =>
     chamar('importar', [arquivos, opts], { transferir: arquivos.map((a) => a.buffer).filter(Boolean) as ArrayBuffer[], progresso }),
   apagar: () => chamar('apagar'),
+  iaEsquema: () => chamar('iaEsquema'),
+  iaConsultar: (sql: string) => chamar<{ colunas: string[]; linhas: any[][]; quantidade: number; truncado: boolean; aviso?: string; ms: number }>('iaConsultar', [sql]),
 };

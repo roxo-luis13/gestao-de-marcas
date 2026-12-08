@@ -3,6 +3,7 @@ import { iniciarBanco, abrirBanco, liberarComandos, apagarBanco } from './db.js'
 import { meta, opcoes, resumo, linhas, linhasCsv } from './consultas.js';
 import { gerarInsights } from './insights.js';
 import { verificar, importar } from './importacao.js';
+import { esquema, consultar } from './ia.js';
 
 const pronto = iniciarBanco();
 
@@ -31,6 +32,8 @@ const funcoes = {
   verificar: (arquivos, forcar) => verificar(arquivos, forcar),
   importar: (arquivos, opts, id) => importar(arquivos, { ...opts, progresso: (texto) => postMessage({ id, progresso: texto }) }),
   apagar: () => apagarBanco(),
+  iaEsquema: () => esquema(),
+  iaConsultar: (sql) => consultar(sql),
 };
 
 // Uma chamada por vez (o banco não é usado em paralelo)
