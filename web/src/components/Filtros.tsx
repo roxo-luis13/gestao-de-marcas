@@ -20,7 +20,14 @@ function presets(max: string, min: string) {
   ];
 }
 
-export default function Filtros({ meta, filtro, onChange }: { meta: any; filtro: Filtro; onChange: (f: Filtro) => void }) {
+interface Props {
+  meta: any;
+  opcoes: Record<string, { valor: string; n: number }[]> | null; // opções em cascata (período + demais filtros)
+  filtro: Filtro;
+  onChange: (f: Filtro) => void;
+}
+
+export default function Filtros({ meta, opcoes, filtro, onChange }: Props) {
   const [busca, setBusca] = useState(filtro.busca ?? '');
   useEffect(() => {
     const t = setTimeout(() => {
@@ -59,7 +66,7 @@ export default function Filtros({ meta, filtro, onChange }: { meta: any; filtro:
           <MultiSelect
             key={f.campo}
             rotulo={f.rotulo}
-            opcoes={f.opcoes}
+            opcoes={opcoes?.[f.campo] ?? f.opcoes}
             selecionados={filtro.campos?.[f.campo] ?? []}
             onChange={(vals) => onChange({ ...filtro, campos: { ...filtro.campos, [f.campo]: vals } })}
           />
@@ -78,7 +85,7 @@ export default function Filtros({ meta, filtro, onChange }: { meta: any; filtro:
         )}
       </div>
       <div className="sutil pequeno">
-        Dados de {dataBR(meta.min)} a {dataBR(meta.max)} · comparações contra o mesmo período do ano anterior
+        Dados de {dataBR(meta.min)} a {dataBR(meta.max)} · os filtros valem para todos os números, gráficos, insights, tabela e para as opções dos outros filtros · comparações contra o mesmo período do ano anterior
       </div>
     </section>
   );

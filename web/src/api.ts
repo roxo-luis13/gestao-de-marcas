@@ -39,6 +39,7 @@ export interface ArquivoOrigem {
 export const api = {
   pronto: () => chamar<{ propostas: number; pedidos: number; notas: number }>('pronto'),
   meta: (t: Tipo) => chamar('meta', [t]),
+  opcoes: (t: Tipo, f: Filtro) => chamar<Record<string, { valor: string; n: number }[]>>('opcoes', [t, f]),
   resumo: (t: Tipo, f: Filtro) => chamar('resumo', [t, f]),
   insights: (t: Tipo, f: Filtro) => chamar<any[]>('insights', [t, f]),
   linhas: (t: Tipo, f: Filtro, p: { pagina: number; porPagina: number; ordem: string; direcao: string }) => chamar('linhas', [t, f, p]),

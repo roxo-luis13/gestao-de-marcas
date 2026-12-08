@@ -77,6 +77,30 @@ export function meta(tipo) {
   return { titulo: t.titulo, min: r.min, max: r.max, linhas: r.linhas, filtros, ultimaImportacao };
 }
 
+/**
+ * Opções de cada filtro respeitando o período e os DEMAIS filtros já escolhidos
+ * (filtros em cascata). O próprio campo não se filtra, para ainda dar para trocar a escolha.
+ */
+export function opcoes(tipo, f = {}) {
+  const db = abrirBanco();
+  const t = TIPOS[tipo];
+  const out = {};
+  for (const fl of t.filtros) {
+    const outros = { ...(f.campos ?? {}) };
+    delete outros[fl.campo];
+    const w = montarWhere(tipo, { ...f, campos: outros });
+    const lista = db
+      .prepare(`SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} ${w.sql} GROUP BY 1 ORDER BY n DESC`)
+      .all(...w.params)
+      .map((o) => ({ valor: o.valor, n: o.n }));
+    // valores já marcados continuam visíveis mesmo sem registros na seleção atual
+    const presentes = new Set(lista.map((o) => o.valor));
+    for (const v of f.campos?.[fl.campo] ?? []) if (!presentes.has(v)) lista.push({ valor: v, n: 0 });
+    out[fl.campo] = lista;
+  }
+  return out;
+}
+
 // ---------- resumo (KPIs, série mensal, rankings) ----------
 
 function totais(tipo, w) {

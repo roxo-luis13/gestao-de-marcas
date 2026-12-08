@@ -191,12 +191,12 @@ function clientesInativos(tipo, f) {
 
 function pedidosEmAberto(f) {
   const db = abrirBanco();
-  const w = montarWhere('pedidos', { ...f, campos: { ...(f.campos ?? {}), status: ['Aberto'] } }, { semPeriodo: true });
+  const w = montarWhere('pedidos', { ...f, campos: { ...(f.campos ?? {}), status: ['Aberto'] } });
   const r = db
     .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor, MIN(data) AS antigo FROM pedidos ${w.sql}`)
     .get(...w.params);
   if (!r.docs) return null;
-  const ref = dataReferencia('pedidos', {});
+  const ref = dataReferencia('pedidos', f);
   const velhos = db
     .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM pedidos ${w.sql} ${w.sql ? 'AND' : 'WHERE'} data < ?`)
     .get(...w.params, somarDias(ref, -60));
@@ -206,7 +206,7 @@ function pedidosEmAberto(f) {
   return {
     nivel: velhos.docs ? 'alerta' : 'info',
     titulo: `${n(r.docs)} pedidos em aberto: ${R$(r.valor)}`,
-    texto: `Carteira a faturar (todas as datas). ${velhos.docs ? `${n(velhos.docs)} deles (${R$(velhos.valor)}) foram emitidos há mais de 60 dias. ` : ''}O mais antigo é de ${dataBR(r.antigo)}. Maiores:`,
+    texto: `Pedidos com status Aberto emitidos no período. ${velhos.docs ? `${n(velhos.docs)} deles (${R$(velhos.valor)}) foram emitidos há mais de 60 dias. ` : ''}O mais antigo é de ${dataBR(r.antigo)}. Maiores:`,
     itens: maiores.map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: dataBR(m.data) })),
   };
 }
@@ -244,9 +244,9 @@ function motivosPerda(rk) {
 
 function propostasParadas(f) {
   const db = abrirBanco();
-  const ref = dataReferencia('propostas', {});
+  const ref = dataReferencia('propostas', f);
   const corte = somarDias(ref, -30);
-  const w = montarWhere('propostas', { ...f, campos: { ...(f.campos ?? {}), situacao: ['Aguardando'] } }, { semPeriodo: true });
+  const w = montarWhere('propostas', { ...f, campos: { ...(f.campos ?? {}), situacao: ['Aguardando'] } });
   const e = w.sql ? `${w.sql} AND` : 'WHERE';
   const r = db
     .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM propostas ${e} data < ?`)
@@ -261,7 +261,7 @@ function propostasParadas(f) {
   return {
     nivel: 'alerta',
     titulo: `${n(r.docs)} propostas "Aguardando" há mais de 30 dias`,
-    texto: `Somam ${R$(r.valor)} (todas as datas, emitidas antes de ${dataBR(corte)}). Vale cobrar retorno ou dar baixa. Maiores:`,
+    texto: `Emitidas no período e antes de ${dataBR(corte)}, somam ${R$(r.valor)}. Vale cobrar retorno ou dar baixa. Maiores:`,
     itens: maiores.map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: `${m.vendedor ?? '—'} · ${dataBR(m.data)}` })),
   };
 }

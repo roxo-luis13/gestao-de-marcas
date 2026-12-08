@@ -1,6 +1,6 @@
 // Worker: roda o banco e as consultas fora da tela, para a interface não travar.
 import { iniciarBanco, abrirBanco, liberarComandos, apagarBanco } from './db.js';
-import { meta, resumo, linhas, linhasCsv } from './consultas.js';
+import { meta, opcoes, resumo, linhas, linhasCsv } from './consultas.js';
 import { gerarInsights } from './insights.js';
 import { verificar, importar } from './importacao.js';
 
@@ -13,6 +13,7 @@ const funcoes = {
     return { propostas: n('propostas'), pedidos: n('pedidos'), notas: n('notas') };
   },
   meta: (tipo) => meta(tipo),
+  opcoes: (tipo, f) => opcoes(tipo, f),
   resumo: (tipo, f) => resumo(tipo, f),
   insights: (tipo, f) => gerarInsights(tipo, f),
   linhas: (tipo, f, p) => linhas(tipo, f, p),
