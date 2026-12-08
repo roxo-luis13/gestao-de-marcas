@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { perguntar, explicarErro, lerChave, gravarChave, lerModelo, gravarModelo, listarModelos } from '../ia/assistente';
+import { perguntar, explicarErro, lerChave, gravarChave, lerModelo, gravarModelo, listarModelos, lerProvedor, gravarProvedor, PROVEDORES, IdProvedor } from '../ia/assistente';
 import { markdownParaHtml } from '../ia/markdown';
 import {
   Conversa,
@@ -34,7 +34,7 @@ function Configuracao({ onFechar, podeFechar }: { onFechar: () => void; podeFech
   async function testarESalvar() {
     setEstado({ texto: 'Conferindo a chave…' });
     try {
-      const lista = await listarModelos(chave.trim());
+      const lista = await listarModelos(chave.trim(), provedor);
       if (!lista.length) throw new Error('Nenhum modelo de texto disponível nesta conta.');
       gravarChave(chave);
       setModelos(lista);
@@ -47,27 +47,49 @@ function Configuracao({ onFechar, podeFechar }: { onFechar: () => void; podeFech
     }
   }
 
+  const [provedor, setProvedor] = useState<IdProvedor>(lerProvedor());
+  const cfg = PROVEDORES[provedor];
   useEffect(() => {
-    if (lerChave()) listarModelos().then(setModelos).catch(() => {});
-  }, []);
+    setChave(lerChave(provedor));
+    setModelo(lerModelo(provedor));
+    setModelos(null);
+    setEstado(null);
+    if (lerChave(provedor)) listarModelos(lerChave(provedor), provedor).then(setModelos).catch(() => {});
+  }, [provedor]);
 
   return (
     <section className="cartao ia-config">
-      <h3>Configurar o assistente de IA (Groq)</h3>
+      <h3>Configurar o assistente de IA</h3>
+      <div className="presets ia-provedores" role="group" aria-label="Provedor de IA">
+        {(Object.keys(PROVEDORES) as IdProvedor[]).map((id) => (
+          <button
+            key={id}
+            className={`chip ${provedor === id ? 'ativo' : ''}`}
+            onClick={() => {
+              setProvedor(id);
+              gravarProvedor(id);
+            }}
+          >
+            {PROVEDORES[id].nome}
+            {lerChave(id) ? ' ✓' : ''}
+          </button>
+        ))}
+      </div>
       <p>
-        O assistente usa os modelos do <b>Groq</b>. Para funcionar, ele precisa de uma <b>chave da API</b> sua:
+        O assistente vai usar os modelos do <b>{cfg.nome}</b>. Para funcionar, ele precisa de uma <b>chave da API</b> sua:
       </p>
       <ol>
         <li>
-          Entre em <b>console.groq.com</b> e abra <i>API Keys</i>.
+          Entre em <b>{cfg.console}</b> e abra <i>API Keys</i>
+          {provedor === 'deepseek' ? <> (a DeepSeek cobra por uso: adicione saldo em <i>Top up</i>)</> : null}.
         </li>
         <li>
-          Clique em <i>Create API Key</i> e copie a chave (começa com <code>gsk_</code>).
+          Crie uma chave nova e copie (começa com <code>{cfg.prefixoChave}</code>).
         </li>
         <li>Cole aqui embaixo e clique em salvar.</li>
       </ol>
       <div className="ia-chave">
-        <input type="password" placeholder="gsk_..." value={chave} onChange={(e) => setChave(e.target.value)} autoComplete="off" spellCheck={false} />
+        <input type="password" placeholder={`${cfg.prefixoChave}...`} value={chave} onChange={(e) => setChave(e.target.value)} autoComplete="off" spellCheck={false} />
         <button className="botao primario" disabled={!chave.trim()} onClick={testarESalvar}>
           Salvar chave
         </button>
@@ -112,7 +134,7 @@ function Configuracao({ onFechar, podeFechar }: { onFechar: () => void; podeFech
       <div className="faixa info ia-privacidade">
         <div>
           <b>Privacidade:</b> a chave fica guardada só neste navegador. Diferente do resto do app (que não envia nada para fora), ao usar o assistente <b>suas perguntas e
-          os resultados das consultas</b> que a IA fizer no banco são enviados para o Groq para gerar a resposta. Os arquivos Excel não são enviados inteiros, e a IA só
+          os resultados das consultas</b> que a IA fizer no banco são enviados para o {cfg.nome} para gerar a resposta. Os arquivos Excel não são enviados inteiros, e a IA só
           consegue <b>ler</b> o banco (não altera nada).
         </div>
       </div>
