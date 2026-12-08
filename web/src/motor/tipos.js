@@ -27,7 +27,7 @@ export const TIPOS = {
   propostas: {
     tabela: 'propostas',
     titulo: 'Propostas',
-    prefixo: /^geral\.?prop/i,
+    prefixo: /^\s*geral[\s._-]*prop/i, // geral.prop…, geral prop…, geral_prop…
     // Uma proposta (NUMERO, ex.: 121060298/1) pode aparecer em mais de um arquivo:
     // o arquivo importado por último substitui as linhas daquela proposta.
     chaveDocumento: ['numero'],
@@ -89,7 +89,7 @@ export const TIPOS = {
   pedidos: {
     tabela: 'pedidos',
     titulo: 'Pedidos de Venda',
-    prefixo: /^geral\.?pv/i,
+    prefixo: /^\s*geral[\s._-]*pv/i, // geral.pv…, geral pv…, geral_pv…
     chaveDocumento: ['numero'],
     colunas: [
       { col: 'numero', header: 'NUMERO', tipo: 'texto', rotulo: 'Pedido' },
@@ -134,7 +134,7 @@ export const TIPOS = {
   notas: {
     tabela: 'notas',
     titulo: 'Notas Fiscais',
-    prefixo: /^geral\.?nf/i,
+    prefixo: /^\s*geral[\s._-]*nf/i, // geral.nf…, geral nf…, geral_nf…
     chaveDocumento: ['bloco', 'numero'],
     colunas: [
       { col: 'numero', header: 'NF-e', tipo: 'texto', rotulo: 'NF' },

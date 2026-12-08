@@ -40,7 +40,7 @@ export default function BoasVindas({ pasta, ocupado, onConectar, onArquivos }: P
         Ou{' '}
         <label className="botao link">
           escolha os arquivos manualmente
-          <input type="file" multiple accept=".xlsx,.xlsm" hidden onChange={(e) => onArquivos(e.target.files)} disabled={ocupado} />
+          <input type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden onChange={(e) => onArquivos(e.target.files)} disabled={ocupado} />
         </label>
         .
       </p>
