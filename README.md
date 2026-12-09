@@ -46,12 +46,11 @@ aparecer "running scripts is disabled", use `npm.cmd` no lugar de `npm`.
 Para atualizar os dados depois disso: coloque os arquivos novos em `C:\Origem`, rode `importar.bat` e clique em
 **Recarregar** no app.
 
-## Opcional (futuro): importação automática pelo Google Drive
+## Importação automática pelo Google Drive
 
-Hoje a importação é feita no computador (acima). Já existe pronto, mas **desligado**, um caminho para importar
-direto de uma pasta do Google Drive pelo GitHub (workflow **Importar do Google Drive**). Por enquanto ele só roda
-pelo botão **Run workflow** da aba *Actions*; para rodar sozinho de hora em hora, descomente o `schedule` em
-`.github/workflows/importar-drive.yml`. Para usar:
+Com isto configurado, ninguém precisa rodar nada: basta colocar as planilhas numa pasta do Google Drive. O GitHub
+(workflow **Importar do Google Drive**) busca a pasta de hora em hora e envia ao banco só o que mudou. Para não
+esperar, abra a aba *Actions*, escolha o workflow e clique em **Run workflow**.
 
 1. **Conta de serviço no Google Cloud** (gratuita, uma vez só):
    1. Em <https://console.cloud.google.com>, crie um projeto (ex.: `gestao-de-marcas`). Não é preciso ativar
@@ -122,7 +121,7 @@ reativados no painel sem custo. Não mude o plano no painel do Supabase sem quer
 - `web/src/components/` — telas em React + Recharts
 
 A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages, usando o
-segredos `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. O workflow `importar-drive.yml` (desligado por
-enquanto) importa do Google Drive.
+segredos `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. O workflow `importar-drive.yml` faz a importação
+automática.
 
 Desenvolvimento: com o `.env` preenchido, `npm run dev`.
