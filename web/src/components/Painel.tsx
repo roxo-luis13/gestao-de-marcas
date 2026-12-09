@@ -120,7 +120,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
     return (
       <div className="vazio">
         <h2>{meta.titulo}</h2>
-        <p>Ainda não há dados desta base no banco. Importe os arquivos com esse nome (veja a aba <b>Importações</b>) e clique em <b>Recarregar</b>.</p>
+        <p>Ainda não há dados desta base. Confira se há arquivos com esse nome na pasta de origem e clique em <b>Atualizar dados</b>.</p>
       </div>
     );
   }

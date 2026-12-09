@@ -1,4 +1,4 @@
-import { q, um } from './db.js';
+import { abrirBanco } from './db.js';
 import { TIPOS, todasColunas } from './tipos.js';
 
 // ---------- filtros ----------
@@ -34,7 +34,7 @@ export function montarWhere(tipo, f = {}, { deslocarAnos = 0, semPeriodo = false
   }
   if (f.busca && String(f.busca).trim()) {
     const termo = `%${String(f.busca).trim()}%`;
-    cond.push(`(${t.busca.map((b) => `${c(b)} ILIKE ?`).join(' OR ')})`);
+    cond.push(`(${t.busca.map((b) => `${c(b)} LIKE ?`).join(' OR ')})`);
     params.push(...t.busca.map(() => termo));
   }
   return { sql: cond.length ? `WHERE ${cond.join(' AND ')}` : '', params };
@@ -59,84 +59,94 @@ const lista = (arr) => arr.map((s) => `'${s.replace(/'/g, "''")}'`).join(',');
 
 // ---------- metadados (datas e opções dos filtros) ----------
 
-export async function meta(tipo) {
+export function meta(tipo) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
-  const [r, opcoesFiltros, ult] = await Promise.all([
-    um(`SELECT MIN(data) AS min, MAX(data) AS max, COUNT(*) AS linhas FROM ${t.tabela}`),
-    Promise.all(
-      t.filtros.map((fl) => q(`SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} GROUP BY 1 ORDER BY n DESC`))
-    ),
-    um(`SELECT MAX(importado_em) AS em FROM arquivos WHERE tipo = ?`, [tipo]),
-  ]);
-  const filtros = t.filtros.map((fl, i) => ({ campo: fl.campo, rotulo: fl.rotulo, opcoes: opcoesFiltros[i] }));
-  return { titulo: t.titulo, min: r.min, max: r.max, linhas: r.linhas, filtros, ultimaImportacao: ult?.em ?? null };
+  const r = db.prepare(`SELECT MIN(data) AS min, MAX(data) AS max, COUNT(*) AS linhas FROM ${t.tabela}`).get();
+  const filtros = t.filtros.map((fl) => ({
+    campo: fl.campo,
+    rotulo: fl.rotulo,
+    opcoes: db
+      .prepare(
+        `SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} GROUP BY 1 ORDER BY n DESC`
+      )
+      .all()
+      .map((o) => ({ valor: o.valor, n: o.n })),
+  }));
+  const ultimaImportacao = db.prepare(`SELECT MAX(importado_em) AS em FROM arquivos WHERE tipo = ?`).get(tipo)?.em ?? null;
+  return { titulo: t.titulo, min: r.min, max: r.max, linhas: r.linhas, filtros, ultimaImportacao };
 }
 
 /**
  * Opções de cada filtro respeitando o período e os DEMAIS filtros já escolhidos
  * (filtros em cascata). O próprio campo não se filtra, para ainda dar para trocar a escolha.
  */
-export async function opcoes(tipo, f = {}) {
+export function opcoes(tipo, f = {}) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
-  const listas = await Promise.all(
-    t.filtros.map((fl) => {
-      const outros = { ...(f.campos ?? {}) };
-      delete outros[fl.campo];
-      const w = montarWhere(tipo, { ...f, campos: outros });
-      return q(`SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} ${w.sql} GROUP BY 1 ORDER BY n DESC`, w.params);
-    })
-  );
   const out = {};
-  t.filtros.forEach((fl, i) => {
-    const lista = listas[i];
+  for (const fl of t.filtros) {
+    const outros = { ...(f.campos ?? {}) };
+    delete outros[fl.campo];
+    const w = montarWhere(tipo, { ...f, campos: outros });
+    const lista = db
+      .prepare(`SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} ${w.sql} GROUP BY 1 ORDER BY n DESC`)
+      .all(...w.params)
+      .map((o) => ({ valor: o.valor, n: o.n }));
     // valores já marcados continuam visíveis mesmo sem registros na seleção atual
     const presentes = new Set(lista.map((o) => o.valor));
     for (const v of f.campos?.[fl.campo] ?? []) if (!presentes.has(v)) lista.push({ valor: v, n: 0 });
     out[fl.campo] = lista;
-  });
+  }
   return out;
 }
 
 // ---------- resumo (KPIs, série mensal, rankings) ----------
 
 function totais(tipo, w) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
   const extra =
     tipo === 'propostas'
       ? `, SUM(CASE WHEN situacao IN (${lista(SITUACAO_GANHA)}) THEN total ELSE 0 END) AS ganho,
          SUM(CASE WHEN situacao IN (${lista(SITUACAO_PERDIDA)}) THEN total ELSE 0 END) AS perdido,
-         COUNT(DISTINCT CASE WHEN situacao IN (${lista(SITUACAO_GANHA)}) THEN numero END) AS "docsGanhos",
-         COUNT(DISTINCT CASE WHEN situacao IN (${lista(SITUACAO_PERDIDA)}) THEN numero END) AS "docsPerdidos",
+         COUNT(DISTINCT CASE WHEN situacao IN (${lista(SITUACAO_GANHA)}) THEN numero END) AS docsGanhos,
+         COUNT(DISTINCT CASE WHEN situacao IN (${lista(SITUACAO_PERDIDA)}) THEN numero END) AS docsPerdidos,
          SUM(CASE WHEN situacao NOT IN (${lista([...SITUACAO_GANHA, ...SITUACAO_PERDIDA])}) THEN total ELSE 0 END) AS aberto,
          SUM(CASE WHEN margem IS NOT NULL THEN margem * total END) / NULLIF(SUM(CASE WHEN margem IS NOT NULL THEN total END), 0) AS margem`
       : `, ${custoSql} AS custo` +
         (tipo === 'pedidos'
           ? `, SUM(CASE WHEN status = 'Aberto' THEN total ELSE 0 END) AS aberto,
-             COUNT(DISTINCT CASE WHEN status = 'Aberto' THEN numero END) AS "docsAbertos"`
+             COUNT(DISTINCT CASE WHEN status = 'Aberto' THEN numero END) AS docsAbertos`
           : '');
-  return um(
-    `SELECT COALESCE(SUM(total),0) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos,
-            COUNT(DISTINCT cliente) AS clientes, COUNT(*) AS linhas ${extra}
-     FROM ${t.tabela} ${w.sql}`,
-    w.params
-  );
+  return db
+    .prepare(
+      `SELECT COALESCE(SUM(total),0) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos,
+              COUNT(DISTINCT cliente) AS clientes, COUNT(*) AS linhas ${extra}
+       FROM ${t.tabela} ${w.sql}`
+    )
+    .get(...w.params);
 }
 
 function serieMensal(tipo, w) {
-  return q(
-    `SELECT substr(data,1,7) AS mes, SUM(total) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos
-     FROM ${TIPOS[tipo].tabela} ${w.sql} GROUP BY 1 ORDER BY 1`,
-    w.params
-  );
+  const db = abrirBanco();
+  return db
+    .prepare(
+      `SELECT substr(data,1,7) AS mes, SUM(total) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos
+       FROM ${TIPOS[tipo].tabela} ${w.sql} GROUP BY 1 ORDER BY 1`
+    )
+    .all(...w.params);
 }
 
-async function ranking(tipo, w, campo, limite = 10) {
+function ranking(tipo, w, campo, limite = 10) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
-  const linhas = await q(
-    `SELECT COALESCE("${campo}", '(vazio)') AS nome, SUM(total) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos
-     FROM ${t.tabela} ${w.sql} GROUP BY 1 ORDER BY valor DESC NULLS LAST`,
-    w.params
-  );
+  const linhas = db
+    .prepare(
+      `SELECT COALESCE("${campo}", '(vazio)') AS nome, SUM(total) AS valor, COUNT(DISTINCT ${chaveSql(tipo)}) AS documentos
+       FROM ${t.tabela} ${w.sql} GROUP BY 1 ORDER BY valor DESC`
+    )
+    .all(...w.params);
   const total = linhas.reduce((s, l) => s + (l.valor || 0), 0);
   const top = linhas.slice(0, limite);
   const resto = linhas.slice(limite);
@@ -151,73 +161,58 @@ async function ranking(tipo, w, campo, limite = 10) {
   return { total, itens: top };
 }
 
-// O resumo é usado pela tela e pelos insights ao mesmo tempo: guardamos por alguns segundos para não repetir
-const cacheResumo = new Map();
-
-export function resumo(tipo, f = {}) {
-  const chave = `${tipo}|${JSON.stringify(f)}`;
-  const c = cacheResumo.get(chave);
-  if (c && Date.now() - c.em < 15000) return c.p;
-  const p = calcularResumo(tipo, f);
-  cacheResumo.set(chave, { em: Date.now(), p });
-  p.catch(() => cacheResumo.delete(chave));
-  if (cacheResumo.size > 30) cacheResumo.delete(cacheResumo.keys().next().value);
-  return p;
-}
-
-async function calcularResumo(tipo, f) {
+export function resumo(tipo, f) {
   const w = montarWhere(tipo, f);
   const wAnt = montarWhere(tipo, f, { deslocarAnos: -1 });
-  const pedidosRanking = { cliente: [w, 'cliente'], vendedor: [w, 'vendedor'] };
-  if (tipo === 'propostas') {
-    pedidosRanking.linha = [w, 'linha'];
-    pedidosRanking.situacao = [w, 'situacao', 12];
-    const wPerd = montarWhere(tipo, { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
-    pedidosRanking.motivo = [wPerd, 'motivo', 8];
-  } else {
-    pedidosRanking.fornecedor = [w, 'fornecedor'];
-    pedidosRanking.uf = [w, 'uf', 8];
-    if (tipo === 'notas') pedidosRanking.operacao = [w, 'operacao'];
-    if (tipo === 'pedidos') pedidosRanking.status = [w, 'status'];
-  }
-  const nomes = Object.keys(pedidosRanking);
-  const [atual, anterior, serie, serieAntLista, ...rks] = await Promise.all([
-    totais(tipo, w),
-    totais(tipo, wAnt),
-    serieMensal(tipo, w),
-    serieMensal(tipo, wAnt),
-    ...nomes.map((k) => ranking(tipo, ...pedidosRanking[k])),
-  ]);
-  const serieAnt = new Map(serieAntLista.map((s) => [s.mes, s]));
+  const atual = totais(tipo, w);
+  const anterior = totais(tipo, wAnt);
+
+  const serie = serieMensal(tipo, w);
+  const serieAnt = new Map(serieMensal(tipo, wAnt).map((s) => [s.mes, s]));
   const mensal = serie.map((s) => {
     const [y, m] = s.mes.split('-');
     const ant = serieAnt.get(`${Number(y) - 1}-${m}`);
     return { mes: s.mes, valor: s.valor, documentos: s.documentos, valorAnterior: ant?.valor ?? null };
   });
-  const rankings = Object.fromEntries(nomes.map((k, i) => [k, rks[i]]));
+
+  const rankings = {
+    cliente: ranking(tipo, w, 'cliente'),
+    vendedor: ranking(tipo, w, 'vendedor'),
+  };
+  if (tipo === 'propostas') {
+    rankings.linha = ranking(tipo, w, 'linha');
+    rankings.situacao = ranking(tipo, w, 'situacao', 12);
+    const wPerd = montarWhere(tipo, { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
+    rankings.motivo = ranking(tipo, wPerd, 'motivo', 8);
+  } else {
+    rankings.fornecedor = ranking(tipo, w, 'fornecedor');
+    rankings.uf = ranking(tipo, w, 'uf', 8);
+    if (tipo === 'notas') rankings.operacao = ranking(tipo, w, 'operacao');
+    if (tipo === 'pedidos') rankings.status = ranking(tipo, w, 'status');
+  }
   return { atual, anterior, mensal, rankings };
 }
 
 // ---------- linhas (tabela) ----------
 
-export async function linhas(tipo, f, { pagina = 1, porPagina = 50, ordem = 'data', direcao = 'desc' } = {}) {
+export function linhas(tipo, f, { pagina = 1, porPagina = 50, ordem = 'data', direcao = 'desc' } = {}) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
   const cols = todasColunas(tipo).map((c) => c.col);
   if (!cols.includes(ordem)) ordem = 'data';
   const dir = direcao === 'asc' ? 'ASC' : 'DESC';
   const w = montarWhere(tipo, f);
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM ${t.tabela} ${w.sql}`).get(...w.params).n;
   porPagina = Math.min(Math.max(Number(porPagina) || 50, 10), 500);
   pagina = Math.max(Number(pagina) || 1, 1);
-  const [cont, dados] = await Promise.all([
-    um(`SELECT COUNT(*) AS n FROM ${t.tabela} ${w.sql}`, w.params),
-    q(
+  const dados = db
+    .prepare(
       `SELECT ${cols.map((c) => `"${c}"`).join(',')} FROM ${t.tabela} ${w.sql}
-       ORDER BY "${ordem}" ${dir} NULLS LAST, id ${dir} LIMIT ? OFFSET ?`,
-      [...w.params, porPagina, (pagina - 1) * porPagina]
-    ),
-  ]);
+       ORDER BY "${ordem}" ${dir}, id ${dir} LIMIT ? OFFSET ?`
+    )
+    .all(...w.params, porPagina, (pagina - 1) * porPagina);
   return {
-    total: cont.n,
+    total,
     pagina,
     porPagina,
     colunas: todasColunas(tipo).map((c) => ({ col: c.col, rotulo: c.rotulo, tipo: c.tipo })),
@@ -226,8 +221,8 @@ export async function linhas(tipo, f, { pagina = 1, porPagina = 50, ordem = 'dat
   };
 }
 
-/** Arquivo CSV (separador ;) com todas as linhas do filtro, buscadas em partes. */
-export async function linhasCsv(tipo, f) {
+export function* linhasCsv(tipo, f) {
+  const db = abrirBanco();
   const t = TIPOS[tipo];
   const cols = todasColunas(tipo);
   const w = montarWhere(tipo, f);
@@ -242,19 +237,11 @@ export async function linhasCsv(tipo, f) {
     if (tp === 'data') return v.split('-').reverse().join('/');
     return esc(v);
   };
-  const partes = ['\ufeff' + cols.map((c) => esc(c.rotulo)).join(';') + '\r\n'];
-  const PAGINA = 10000;
-  for (let ultimo = null; ; ) {
-    // paginação pela chave (data, id) — estável e sem OFFSET
-    const cond = ultimo ? `${w.sql ? `${w.sql} AND` : 'WHERE'} (COALESCE(data,''), id) < (?, ?)` : w.sql;
-    const params = ultimo ? [...w.params, ultimo.data ?? '', ultimo.id] : w.params;
-    const rows = await q(
-      `SELECT id, ${cols.map((c) => `"${c.col}"`).join(',')} FROM ${t.tabela} ${cond} ORDER BY COALESCE(data,'') DESC, id DESC LIMIT ${PAGINA}`,
-      params
-    );
-    for (const r of rows) partes.push(cols.map((c) => fmt(r[c.col], c.tipo)).join(';') + '\r\n');
-    if (rows.length < PAGINA) break;
-    ultimo = rows[rows.length - 1];
+  yield '﻿' + cols.map((c) => esc(c.rotulo)).join(';') + '\r\n';
+  const stmt = db.prepare(
+    `SELECT ${cols.map((c) => `"${c.col}"`).join(',')} FROM ${t.tabela} ${w.sql} ORDER BY data DESC, id DESC`
+  );
+  for (const r of stmt.iterate(...w.params)) {
+    yield cols.map((c) => fmt(r[c.col], c.tipo)).join(';') + '\r\n';
   }
-  return partes;
 }

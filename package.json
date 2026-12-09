@@ -3,23 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Análise de propostas, pedidos de venda e notas fiscais — dados no Postgres (Supabase)",
+  "description": "Análise de propostas, pedidos de venda e notas fiscais — roda no navegador",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
-    "migrar": "node --env-file=.env scripts/migrar.mjs",
-    "importar": "node --env-file=.env scripts/importar.mjs",
-    "importar:drive": "node --env-file=.env scripts/importar.mjs --drive"
+    "preview": "vite preview"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
     "exceljs": "^4.4.0",
     "marked": "^18.4.1",
-    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
+    "sql.js": "^1.17.0",
     "vite": "^8.4.2"
   }
 }

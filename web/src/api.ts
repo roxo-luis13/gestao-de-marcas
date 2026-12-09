@@ -29,8 +29,15 @@ function chamar<T = any>(fn: string, args: any[] = [], opts: { transferir?: Tran
   });
 }
 
+export interface ArquivoOrigem {
+  nome: string;
+  tamanho: number;
+  modificado: string;
+  buffer?: ArrayBuffer;
+}
+
 export const api = {
-  pronto: () => chamar<{ configurado: boolean; propostas: number; pedidos: number; notas: number; atualizado?: string | null }>('pronto'),
+  pronto: () => chamar<{ propostas: number; pedidos: number; notas: number }>('pronto'),
   meta: (t: Tipo) => chamar('meta', [t]),
   opcoes: (t: Tipo, f: Filtro) => chamar<Record<string, { valor: string; n: number }[]>>('opcoes', [t, f]),
   resumo: (t: Tipo, f: Filtro) => chamar('resumo', [t, f]),
@@ -46,6 +53,10 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
   importacoes: () => chamar('importacoes'),
+  verificar: (arquivos: ArquivoOrigem[], forcar = false) => chamar<string[]>('verificar', [arquivos, forcar]),
+  importar: (arquivos: ArquivoOrigem[], opts: { origem: string; forcar?: boolean }, progresso?: (t: string) => void) =>
+    chamar('importar', [arquivos, opts], { transferir: arquivos.map((a) => a.buffer).filter(Boolean) as ArrayBuffer[], progresso }),
+  apagar: () => chamar('apagar'),
   iaEsquema: () => chamar('iaEsquema'),
   iaConsultar: (sql: string) => chamar<{ colunas: string[]; linhas: any[][]; quantidade: number; truncado: boolean; aviso?: string; ms: number }>('iaConsultar', [sql]),
 };
