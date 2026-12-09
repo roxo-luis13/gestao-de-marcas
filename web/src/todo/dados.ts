@@ -1,5 +1,7 @@
-// Dados da aba ToDo: listas e tarefas, guardados no navegador (IndexedDB), como o resto do app.
+// Dados da aba ToDo: listas e tarefas. Quem entrou (login) guarda na nuvem (tabela todo_estado, só a própria pessoa vê);
+// sem login, ficam no navegador (IndexedDB).
 import { idbLer, idbGravar } from '../motor/idb.js';
+import { supabase } from '../auth';
 
 export type Repetir = '' | 'diario' | 'uteis' | 'semanal' | 'mensal' | 'anual';
 
@@ -39,14 +41,30 @@ export function vazio(): EstadoTodo {
   return { versao: 1, listas: [{ id: LISTA_PADRAO, nome: 'Tarefas' }], tarefas: [] };
 }
 
-export async function carregar(): Promise<EstadoTodo> {
-  const salvo = (await idbLer(CHAVE).catch(() => null)) as EstadoTodo | null;
+function normalizar(salvo: EstadoTodo | null): EstadoTodo {
   if (!salvo?.listas) return vazio();
   if (!salvo.listas.some((l) => l.id === LISTA_PADRAO)) salvo.listas.unshift({ id: LISTA_PADRAO, nome: 'Tarefas' });
   return salvo;
 }
 
-export const salvar = (e: EstadoTodo) => idbGravar(CHAVE, e);
+const carregarLocal = async () => normalizar((await idbLer(CHAVE).catch(() => null)) as EstadoTodo | null);
+
+export async function carregar(usuarioId?: string | null): Promise<EstadoTodo> {
+  const local = await carregarLocal();
+  if (!usuarioId) return local;
+  const { data, error } = await supabase.from('todo_estado').select('dados').eq('user_id', usuarioId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data?.dados?.listas) return normalizar(data.dados as EstadoTodo);
+  // primeira vez na nuvem: leva junto o que já estava neste navegador
+  if (local.tarefas.length || local.listas.length > 1) await salvar(local, usuarioId);
+  return local;
+}
+
+export async function salvar(e: EstadoTodo, usuarioId?: string | null) {
+  if (!usuarioId) return idbGravar(CHAVE, e);
+  const { error } = await supabase.from('todo_estado').upsert({ user_id: usuarioId, dados: e, atualizado_em: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+}
 
 export function novaTarefa(titulo: string, listaId: string, extra: Partial<Tarefa> = {}): Tarefa {
   return {

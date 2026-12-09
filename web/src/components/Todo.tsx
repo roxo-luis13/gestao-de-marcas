@@ -34,7 +34,8 @@ function ordenar(lista: Tarefa[], ordem: Ordem) {
   return r;
 }
 
-export default function Todo() {
+export default function Todo({ usuario }: { usuario?: { id: string; email: string } | null }) {
+  const usuarioId = usuario?.id ?? null;
   const [estado, setEstado] = useState<EstadoTodo | null>(null);
   const [visao, setVisao] = useState<string>(() => localStorage.getItem('gm.todo.visao') || 'meudia');
   const [selecionada, setSelecionada] = useState<string | null>(null);
@@ -47,7 +48,7 @@ export default function Todo() {
   const dia = hoje();
 
   useEffect(() => {
-    carregar()
+    carregar(usuarioId)
       .then((e) => {
         setEstado(e);
         carregado.current = true;
@@ -55,10 +56,10 @@ export default function Todo() {
       .catch((e) => setErro(`Não foi possível abrir as tarefas: ${e.message}`));
   }, []);
 
-  // grava no navegador logo depois de cada alteração
+  // grava logo depois de cada alteração (na nuvem se a pessoa entrou; senão, no navegador)
   useEffect(() => {
     if (!estado || !carregado.current) return;
-    const t = setTimeout(() => salvar(estado).catch((e) => setErro(`Não foi possível salvar: ${e.message}`)), 250);
+    const t = setTimeout(() => salvar(estado, usuarioId).catch((e) => setErro(`Não foi possível salvar: ${e.message}`)), 250);
     return () => clearTimeout(t);
   }, [estado]);
 
@@ -286,6 +287,13 @@ export default function Todo() {
             <input type="file" accept=".json,application/json" hidden onChange={(e) => importar(e.target.files?.[0])} />
           </label>
         </div>
+        <p className="todo-onde sutil pequeno">
+          {usuario ? (
+            <>Salvo na nuvem ({usuario.email}): aparece em qualquer computador em que você entrar.</>
+          ) : (
+            <>Salvo só neste navegador. Entre na aba Importações para guardar na nuvem.</>
+          )}
+        </p>
       </aside>
 
       <section className="todo-centro cartao">

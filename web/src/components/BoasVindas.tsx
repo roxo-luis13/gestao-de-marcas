@@ -1,19 +1,36 @@
 import { EstadoPasta, pastaSuportada } from '../pasta';
+import { Usuario } from '../auth';
 
 interface Props {
+  usuario: Usuario | null;
   pasta: EstadoPasta;
   ocupado: boolean;
   onConectar: () => void;
   onArquivos: (f: FileList | null) => void;
+  onEntrar: () => void;
 }
 
-export default function BoasVindas({ pasta, ocupado, onConectar, onArquivos }: Props) {
+export default function BoasVindas({ usuario, pasta, ocupado, onConectar, onArquivos, onEntrar }: Props) {
+  if (!usuario?.importador) {
+    return (
+      <section className="cartao boas-vindas">
+        <h2>Ainda não há dados no banco</h2>
+        <p>
+          O banco na nuvem está conectado, mas vazio. Quem cuida das planilhas entra com o seu usuário e importa os arquivos <code>geral.prop…</code>,{' '}
+          <code>geral.pv…</code> e <code>geral.nf…</code> pela aba <b>Importações</b>.
+        </p>
+        <button className="botao primario" onClick={onEntrar}>
+          Ir para Importações
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="cartao boas-vindas">
-      <h2>Bem-vindo ao Gestão de Marcas</h2>
+      <h2>Vamos carregar os dados</h2>
       <p>
-        O app lê as planilhas <code>geral.prop…</code>, <code>geral.pv…</code> e <code>geral.nf…</code> direto do seu computador. Os dados ficam
-        guardados <b>só neste navegador</b>: nada é enviado para a internet.
+        O banco na nuvem está vazio. Escolha a pasta com as planilhas <code>geral.prop…</code>, <code>geral.pv…</code> e <code>geral.nf…</code>: o app lê
+        os arquivos neste computador e envia para o banco. Depois disso, todo mundo com o link vê os dados.
       </p>
       {pastaSuportada ? (
         <>
@@ -24,7 +41,7 @@ export default function BoasVindas({ pasta, ocupado, onConectar, onArquivos }: P
             <li>
               Quando o navegador perguntar, clique em <b>Ver arquivos</b> / <b>Permitir</b>.
             </li>
-            <li>A primeira leitura leva cerca de 1 minuto. Depois, toda vez que você abrir o app, ele confere a pasta e atualiza o que mudou.</li>
+            <li>O primeiro envio leva alguns minutos. Depois, toda vez que você abrir o app (logado), ele confere a pasta e envia só o que mudou.</li>
           </ol>
           <button className="botao primario grande" onClick={onConectar} disabled={ocupado}>
             {pasta ? 'Conectar outra pasta' : 'Conectar pasta de origem'}
@@ -32,8 +49,7 @@ export default function BoasVindas({ pasta, ocupado, onConectar, onArquivos }: P
         </>
       ) : (
         <p className="faixa erro">
-          Este navegador não permite conectar uma pasta. Use o <b>Google Chrome</b> ou o <b>Microsoft Edge</b> para atualizar sozinho, ou escolha os arquivos
-          manualmente abaixo.
+          Este navegador não permite conectar uma pasta. Use o <b>Google Chrome</b> ou o <b>Microsoft Edge</b>, ou escolha os arquivos manualmente abaixo.
         </p>
       )}
       <p className="sutil pequeno">

@@ -1,4 +1,4 @@
-// Ponte entre as telas e o "motor" (banco + consultas) que roda num Web Worker no navegador.
+// Ponte entre as telas e o "motor" (consultas ao banco na nuvem e leitura das planilhas), que roda num Web Worker.
 export type Tipo = 'propostas' | 'pedidos' | 'notas';
 
 export interface Filtro {
@@ -37,7 +37,8 @@ export interface ArquivoOrigem {
 }
 
 export const api = {
-  pronto: () => chamar<{ propostas: number; pedidos: number; notas: number }>('pronto'),
+  pronto: () => chamar<{ configurado: boolean; propostas: number; pedidos: number; notas: number; atualizado?: string | null }>('pronto'),
+  sessao: (token: string | null) => chamar('sessao', [token]),
   meta: (t: Tipo) => chamar('meta', [t]),
   opcoes: (t: Tipo, f: Filtro) => chamar<Record<string, { valor: string; n: number }[]>>('opcoes', [t, f]),
   resumo: (t: Tipo, f: Filtro) => chamar('resumo', [t, f]),

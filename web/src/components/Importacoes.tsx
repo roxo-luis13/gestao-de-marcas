@@ -1,12 +1,16 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { dataHora, numero } from '../formato';
-import { EstadoPasta, esquecerPasta, pastaSuportada } from '../pasta';
+import { EstadoPasta, pastaSuportada } from '../pasta';
+import { Usuario } from '../auth';
+import Conta from './Conta';
 
 const TIPO_NOME: Record<string, string> = { propostas: 'Propostas', pedidos: 'Pedidos', notas: 'Notas fiscais' };
 
 interface Props {
   versao: number;
+  usuario: Usuario | null;
+  onVerificarUsuario: () => void;
   pasta: EstadoPasta;
   ocupado: boolean;
   onConectar: () => void;
@@ -15,7 +19,7 @@ interface Props {
   onApagado: () => void;
 }
 
-export default function Importacoes({ versao, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
+export default function Importacoes({ versao, usuario, onVerificarUsuario, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
   const [d, setD] = useState<any>(null);
   const [aberta, setAberta] = useState<number | null>(null);
 
@@ -27,53 +31,65 @@ export default function Importacoes({ versao, pasta, ocupado, onConectar, onArqu
 
   return (
     <div className="painel">
+      <Conta usuario={usuario} onVerificar={onVerificarUsuario} />
+
       <section className="cartao">
         <h3>Como funciona</h3>
         <p>
-          {pasta ? (
-            <>
-              Pasta conectada: <code>{pasta.nome}</code>.{' '}
-            </>
-          ) : (
-            'Nenhuma pasta conectada. '
-          )}
-          Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só
-          arquivos novos ou alterados são lidos. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
-          duplicado.
+          Os dados ficam num <b>banco na nuvem</b>: qualquer pessoa com o link vê a mesma versão, em qualquer computador. Quem cuida das planilhas entra com
+          o seu usuário e importa a pasta de origem (<code>C:\Origem</code>) por aqui mesmo.
         </p>
         <p>
-          Toda vez que você abre o app, ele confere a pasta e importa o que mudou. Os dados ficam guardados <b>só neste navegador, neste computador</b>. Se
-          você limpar os dados de navegação, basta conectar a pasta de novo para reconstruir tudo.
+          Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só
+          arquivos novos ou alterados são enviados. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
+          duplicado.
         </p>
-        <div className="botoes">
-          {pastaSuportada && (
-            <button className="botao" onClick={onConectar} disabled={ocupado}>
-              {pasta ? 'Trocar pasta' : 'Conectar pasta de origem'}
-            </button>
-          )}
-          <label className={`botao ${ocupado ? 'desabilitado' : ''}`}>
-            Escolher arquivos manualmente…
-            <input type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
-          </label>
-          {pasta && (
-            <button className="botao" onClick={onReimportar} disabled={ocupado} title="Lê todos os arquivos de novo, mesmo sem alteração">
-              Reimportar tudo
-            </button>
-          )}
-          <button
-            className="botao perigo"
-            disabled={ocupado}
-            onClick={async () => {
-              if (!confirm('Apagar todos os dados guardados neste navegador? (as planilhas na pasta não são afetadas)')) return;
-              await api.apagar();
-              await esquecerPasta();
-              location.reload();
-              onApagado();
-            }}
-          >
-            Apagar dados do navegador
-          </button>
-        </div>
+        {usuario?.importador ? (
+          <>
+            <p>
+              {pasta ? (
+                <>
+                  Pasta conectada neste computador: <code>{pasta.nome}</code>. Toda vez que você abre o app (logado), ele confere a pasta e envia o que mudou.
+                </>
+              ) : (
+                'Nenhuma pasta conectada neste computador.'
+              )}
+            </p>
+            <div className="botoes">
+              {pastaSuportada && (
+                <button className="botao" onClick={onConectar} disabled={ocupado}>
+                  {pasta ? 'Trocar pasta' : 'Conectar pasta de origem'}
+                </button>
+              )}
+              <label className={`botao ${ocupado ? 'desabilitado' : ''}`}>
+                Escolher arquivos manualmente…
+                <input type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
+              </label>
+              {pasta && (
+                <button className="botao" onClick={onReimportar} disabled={ocupado} title="Envia todos os arquivos de novo, mesmo sem alteração">
+                  Reimportar tudo
+                </button>
+              )}
+              <button
+                className="botao perigo"
+                disabled={ocupado}
+                onClick={async () => {
+                  if (!confirm('Apagar TODOS os dados do banco na nuvem, para todo mundo? (as planilhas no computador não são afetadas)')) return;
+                  try {
+                    await api.apagar();
+                  } catch (e: any) {
+                    alert(e.message);
+                  }
+                  onApagado();
+                }}
+              >
+                Apagar dados do banco
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="sutil">Para importar, entre acima com um usuário liberado.</p>
+        )}
       </section>
 
       <section className="cartao">
