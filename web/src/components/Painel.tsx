@@ -3,10 +3,11 @@ import { api, Filtro, Tipo } from '../api';
 import Filtros from './Filtros';
 import Kpis, { Kpi } from './Kpis';
 import Insights from './Insights';
+import InsightDetalhe from './InsightDetalhe';
 import GraficoMensal from './GraficoMensal';
 import Ranking from './Ranking';
 import Tabela from './Tabela';
-import { moedaCurta, numero, pct, dataBR } from '../formato';
+import { moedaCurta, moeda, numero, pct, dataBR, mesCurto } from '../formato';
 
 const varia = (a?: number, b?: number) => (a != null && b ? a / b - 1 : null);
 const taxa = (x: any) => (x && x.ganho + x.perdido ? x.ganho / (x.ganho + x.perdido) : null);
@@ -66,6 +67,8 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
   ],
 };
 
+const NOME_DOCS: Record<string, string> = { propostas: 'propostas', pedidos: 'pedidos', notas: 'notas fiscais' };
+
 export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number }) {
   const chaveLS = `gm.filtro.${tipo}`;
   const [meta, setMeta] = useState<any>(null);
@@ -75,6 +78,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
   const [opcoes, setOpcoes] = useState<Record<string, any[]> | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const [detalheMes, setDetalheMes] = useState<any>(null);
 
   useEffect(() => {
     api
@@ -125,6 +129,31 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
     );
   }
 
+  const contexto: string[] = [
+              meta.titulo,
+              filtro.de || filtro.ate ? `Período: ${dataBR(filtro.de)} a ${dataBR(filtro.ate)}` : 'Período: tudo',
+              ...Object.entries(filtro.campos ?? {})
+                .filter(([, v]) => v?.length)
+                .map(([k, v]) => `${meta.filtros?.find((x: any) => x.campo === k)?.rotulo ?? k}: ${v.map((x) => x || '(vazio)').join(', ')}`),
+              ...(filtro.busca ? [`Busca: ${filtro.busca}`] : []),
+            ];
+
+  const abrirMes = async (mes: string, anterior: boolean) => {
+    try {
+      const r = await api.documentosMes(tipo, filtro, mes, anterior);
+      if (!r.lista.linhas.length) return;
+      const nome = NOME_DOCS[tipo];
+      setDetalheMes({
+        titulo: `${numero(r.lista.total)} ${nome} de ${mesCurto(r.mes)}${anterior ? ' (ano anterior)' : ''}`,
+        texto: `Total de ${moeda(r.valor)}. Documentos emitidos em ${mesCurto(r.mes)}, com os filtros da tela${anterior ? ' (mesmo mês do ano anterior)' : ''}, do maior para o menor valor.`,
+        lista: r.lista,
+        contexto: [...contexto.filter((c) => !c.startsWith('Período')), `Mês: ${mesCurto(r.mes)}`],
+      });
+    } catch (e: any) {
+      setErro(e.message);
+    }
+  };
+
   const alternarValor = (campo: string, valor: string) => {
     const atuais = filtro.campos?.[campo] ?? [];
     const novos = atuais.includes(valor) ? atuais.filter((v) => v !== valor) : [...atuais, valor];
@@ -140,18 +169,13 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
           <Kpis itens={kpisDe(tipo, resumo)} />
           <Insights
             itens={insights}
-            contexto={[
-              meta.titulo,
-              filtro.de || filtro.ate ? `Período: ${dataBR(filtro.de)} a ${dataBR(filtro.ate)}` : 'Período: tudo',
-              ...Object.entries(filtro.campos ?? {})
-                .filter(([, v]) => v?.length)
-                .map(([k, v]) => `${meta.filtros?.find((x: any) => x.campo === k)?.rotulo ?? k}: ${v.map((x) => x || '(vazio)').join(', ')}`),
-              ...(filtro.busca ? [`Busca: ${filtro.busca}`] : []),
-            ]}
+            contexto={contexto}
           />
           <section className="cartao">
             <h3>Valor por mês</h3>
-            <GraficoMensal dados={resumo.mensal} />
+            <p className="sutil pequeno">Clique numa barra para ver os documentos daquele mês.</p>
+            <GraficoMensal dados={resumo.mensal} onMes={abrirMes} />
+            {detalheMes && <InsightDetalhe insight={detalheMes} contexto={detalheMes.contexto} onFechar={() => setDetalheMes(null)} />}
           </section>
           <div className="grade-rankings">
             {RANKINGS[tipo].map((rk) =>

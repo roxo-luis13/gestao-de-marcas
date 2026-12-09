@@ -108,7 +108,7 @@ export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
               {filtradas.slice(0, mostrar).map((l, k) => (
                 <tr key={k}>
                   {colunas.map((c, i) => (
-                    <td key={i} className={c.tipo === 'texto' ? '' : 'num'}>
+                    <td key={i} className={c.tipo === 'texto' ? '' : 'num'} title={c.tipo === 'texto' && l[i] ? String(l[i]) : undefined}>
                       {formatar(l[i], c.tipo)}
                     </td>
                   ))}

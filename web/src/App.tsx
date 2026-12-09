@@ -4,15 +4,17 @@ import Painel from './components/Painel';
 import Importacoes from './components/Importacoes';
 import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
+import Todo from './components/Todo';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'importacoes' | 'ia';
+type Aba = Tipo | 'importacoes' | 'ia' | 'todo';
 
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'propostas', rotulo: 'Propostas' },
   { id: 'pedidos', rotulo: 'Pedidos de Venda' },
   { id: 'notas', rotulo: 'Notas Fiscais' },
   { id: 'ia', rotulo: 'Assistente IA' },
+  { id: 'todo', rotulo: 'ToDo' },
   { id: 'importacoes', rotulo: 'Importações' },
 ];
 
@@ -158,7 +160,9 @@ export default function App() {
       )}
 
       <main>
-        {!contagem ? (
+        {aba === 'todo' ? (
+          <Todo />
+        ) : !contagem ? (
           <div className="vazio">Carregando…</div>
         ) : semDados && aba !== 'importacoes' ? (
           <BoasVindas pasta={pasta} ocupado={!!progresso} onConectar={conectar} onArquivos={escolherArquivos} />
