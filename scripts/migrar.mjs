@@ -1,5 +1,5 @@
 // Aplica as migrations (pasta migrations/) no banco, em ordem, uma única vez cada.
-// Uso: npm run migrar   (precisa de DATABASE_URL no .env — usuário neondb_owner)
+// Uso: npm run migrar   (precisa de DATABASE_URL no .env — usuário postgres do Supabase)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

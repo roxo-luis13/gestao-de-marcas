@@ -99,8 +99,8 @@ export default function App() {
           <section className="cartao boas-vindas">
             <h2>Banco de dados não configurado</h2>
             <p>
-              Este site foi publicado sem a conexão com o banco. Cadastre o segredo <code>DATABASE_URL_READONLY</code> no GitHub (Settings → Secrets and variables →
-              Actions) e publique de novo.
+              Este site foi publicado sem a conexão com o banco. Cadastre os segredos <code>SUPABASE_URL</code> e <code>SUPABASE_PUBLISHABLE_KEY</code> no GitHub (Settings →
+              Secrets and variables → Actions) e publique de novo.
             </p>
           </section>
         ) : aba === 'importacoes' ? (

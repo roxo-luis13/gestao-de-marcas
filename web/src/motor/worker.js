@@ -44,8 +44,9 @@ self.onmessage = async (e) => {
 
 function amigavel(err) {
   const m = err?.message ?? String(err);
-  if (/Error connecting to database|Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o banco de dados na nuvem. Verifique a internet e tente de novo.';
-  if (/password authentication failed/i.test(m)) return 'A senha do banco configurada no site está errada. Atualize o segredo DATABASE_URL_READONLY no GitHub.';
-  if (/relation .* does not exist/i.test(m)) return 'As tabelas ainda não existem no banco. Rode "npm run migrar" no seu PC.';
+  if (/Não foi possível conectar|Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o banco de dados na nuvem. Verifique a internet e tente de novo.';
+  if (err?.status === 401 || /Invalid API key|No API key/i.test(m)) return 'A chave do Supabase configurada no site está errada. Confira o segredo SUPABASE_PUBLISHABLE_KEY no GitHub.';
+  if (/relation .* does not exist|function public\.consultar|Could not find the function/i.test(m)) return 'As tabelas ainda não existem no banco. Rode "npm run migrar" no seu PC.';
+  if (/statement timeout|canceling statement/i.test(m)) return 'A consulta demorou demais e foi cancelada. Tente um período menor.';
   return m;
 }

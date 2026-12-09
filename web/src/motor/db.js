@@ -1,23 +1,19 @@
-// Banco de dados na nuvem (Postgres na Neon), consultado pela internet com o usuário SOMENTE LEITURA.
-// A string de conexão de leitura entra no site na hora do build (variável DATABASE_URL_READONLY);
-// ela nunca fica no repositório. A de escrita nunca chega ao navegador.
+// Banco de dados na nuvem (Postgres no Supabase), consultado pela API do Supabase com a chave
+// PUBLISHABLE (pública por natureza). Ela só consegue LER: no banco, o papel "anon" não tem
+// permissão de gravar, e as consultas rodam em funções somente leitura (veja migrations/0001).
+// A URL e a chave entram no site na hora do build (SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY).
 //
 // Consultas pedidas no mesmo instante são juntadas e enviadas numa única chamada (menos espera).
-import { neon, neonConfig } from '@neondatabase/serverless';
 
-/* global __DATABASE_URL_READONLY__, __NEON_FETCH_ENDPOINT__ */
-const URL_LEITURA = __DATABASE_URL_READONLY__;
-if (__NEON_FETCH_ENDPOINT__) neonConfig.fetchEndpoint = () => __NEON_FETCH_ENDPOINT__; // só em testes locais
-neonConfig.disableWarningInBrowsers = true;
+/* global __SUPABASE_URL__, __SUPABASE_KEY__ */
+const URL_API = (__SUPABASE_URL__ || '').replace(/\/+$/, '');
+const CHAVE = __SUPABASE_KEY__;
 
-export const bancoConfigurado = !!URL_LEITURA;
-const sql = URL_LEITURA ? neon(URL_LEITURA, { fullResults: true }) : null;
-
-const NUMERICOS = new Set([20, 21, 23, 700, 701, 1700]); // int8, int2, int4, float4, float8, numeric
+export const bancoConfigurado = !!(URL_API && CHAVE);
 const MAX_LOTE = 40;
 
-// Converte "?" em $1, $2… (fora de textos entre aspas)
-function placeholders(texto) {
+// Troca cada "?" (fora de textos entre aspas) pelo parâmetro correspondente, lido do jsonb $1.
+function placeholders(texto, params) {
   let i = 0;
   let aspas = null;
   let out = '';
@@ -28,20 +24,42 @@ function placeholders(texto) {
     } else if (ch === "'" || ch === '"') {
       aspas = ch;
       out += ch;
-    } else if (ch === '?') out += `$${++i}`;
-    else out += ch;
+    } else if (ch === '?') {
+      const v = params[i];
+      const ref = `($1->>${i++})`;
+      out += v == null ? 'NULL' : typeof v === 'number' ? `(${ref}::${Number.isInteger(v) ? 'bigint' : 'float8'})` : ref;
+    } else out += ch;
   }
   return out;
 }
 
-function converter(res, arrayMode) {
-  const nums = res.fields.map((f) => NUMERICOS.has(f.dataTypeID));
-  const num = (v) => (v == null ? v : typeof v === 'number' ? v : Number(v));
-  if (arrayMode) return { colunas: res.fields.map((f) => f.name), linhas: res.rows.map((r) => r.map((v, i) => (nums[i] ? num(v) : v))) };
-  return res.rows.map((r) => {
-    for (const [i, f] of res.fields.entries()) if (nums[i]) r[f.name] = num(r[f.name]);
-    return r;
-  });
+function converter(linhas, arrayMode) {
+  if (!arrayMode) return linhas;
+  const colunas = linhas.length ? Object.keys(linhas[0]) : [];
+  return { colunas, linhas: linhas.map((l) => colunas.map((c) => l[c])) };
+}
+
+async function rpc(funcao, corpo) {
+  let res;
+  try {
+    res = await fetch(`${URL_API}/rest/v1/rpc/${funcao}`, {
+      method: 'POST',
+      headers: { apikey: CHAVE, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(corpo),
+    });
+  } catch (e) {
+    throw new Error(`Não foi possível conectar ao banco de dados: ${e.message}`);
+  }
+  const texto = await res.text();
+  let dados;
+  try { dados = JSON.parse(texto); } catch { dados = null; }
+  if (!res.ok) {
+    const err = new Error(dados?.message || `Erro do banco (HTTP ${res.status}): ${texto.slice(0, 200)}`);
+    err.code = dados?.code;
+    err.status = res.status;
+    throw err;
+  }
+  return dados;
 }
 
 let fila = [];
@@ -51,17 +69,14 @@ async function enviar(lote) {
   if (lote.length === 1) {
     const p = lote[0];
     try {
-      p.ok(converter(await sql.query(p.texto, p.params, { arrayMode: p.arrayMode }), p.arrayMode));
+      p.ok(converter(await rpc('consultar', { consulta: p.texto, parametros: p.params }), p.arrayMode));
     } catch (e) {
       p.falha(e);
     }
     return;
   }
   try {
-    const res = await sql.transaction(
-      lote.map((p) => sql.query(p.texto, p.params, { arrayMode: p.arrayMode })),
-      { readOnly: true }
-    );
+    const res = await rpc('consultar_lote', { consultas: lote.map((p) => ({ q: p.texto, p: p.params })) });
     res.forEach((r, i) => lote[i].ok(converter(r, lote[i].arrayMode)));
   } catch {
     // se uma consulta do lote falhar, as outras rodam separadas (cada uma com seu próprio erro)
@@ -78,9 +93,10 @@ function descarregar() {
 
 /** Executa uma consulta; devolve as linhas como objetos. Parâmetros com "?". */
 export function q(texto, params = [], { arrayMode = false } = {}) {
-  if (!sql) return Promise.reject(new Error('Banco de dados não configurado neste site (falta DATABASE_URL_READONLY no build).'));
+  if (!bancoConfigurado) return Promise.reject(new Error('Banco de dados não configurado neste site (faltam SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY no build).'));
+  const limpo = texto.trim().replace(/;\s*$/, '');
   return new Promise((ok, falha) => {
-    fila.push({ texto: params.length ? placeholders(texto) : texto, params, arrayMode, ok, falha });
+    fila.push({ texto: params.length ? placeholders(limpo, params) : limpo, params, arrayMode, ok, falha });
     if (!agendado) {
       agendado = true;
       setTimeout(descarregar, 0);

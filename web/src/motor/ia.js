@@ -1,5 +1,5 @@
 // Acesso do assistente de IA ao banco: descrição das tabelas e consultas somente de leitura.
-// As consultas usam o usuário 'leitura' do Postgres, que não consegue alterar nada (e tem limite de 30 s).
+// As consultas usam a chave pública do Supabase (papel anon), que não consegue alterar nada (e tem limite de 30 s).
 import { q, um } from './db.js';
 import { TIPOS, todasColunas } from './tipos.js';
 
