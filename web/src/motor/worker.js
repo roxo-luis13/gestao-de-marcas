@@ -1,61 +1,60 @@
-// Worker: roda o banco e as consultas fora da tela, para a interface não travar.
-import { iniciarBanco, abrirBanco, liberarComandos, apagarBanco } from './db.js';
+// Worker: faz as consultas ao banco na nuvem (e a leitura das planilhas) fora da tela, para a interface não travar.
+import { q, rpc, bancoConfigurado, definirSessao } from './db.js';
 import { meta, opcoes, resumo, linhas, linhasCsv, documentosMes } from './consultas.js';
 import { gerarInsights } from './insights.js';
 import { verificar, importar } from './importacao.js';
 import { esquema, consultar } from './ia.js';
 
-const pronto = iniciarBanco();
-
 const funcoes = {
   pronto: async () => {
-    const db = abrirBanco();
-    const n = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
-    return { propostas: n('propostas'), pedidos: n('pedidos'), notas: n('notas') };
+    if (!bancoConfigurado) return { configurado: false, propostas: 0, pedidos: 0, notas: 0 };
+    const [r] = await q(
+      `SELECT (SELECT COUNT(*) FROM propostas) AS propostas, (SELECT COUNT(*) FROM pedidos) AS pedidos, (SELECT COUNT(*) FROM notas) AS notas,
+              (SELECT MAX(importado_em) FROM arquivos) AS atualizado`
+    );
+    return { configurado: true, ...r };
   },
+  sessao: (token) => definirSessao(token),
   meta: (tipo) => meta(tipo),
   opcoes: (tipo, f) => opcoes(tipo, f),
   resumo: (tipo, f) => resumo(tipo, f),
   insights: (tipo, f) => gerarInsights(tipo, f),
   linhas: (tipo, f, p) => linhas(tipo, f, p),
   documentosMes: (tipo, f, mes, anterior) => documentosMes(tipo, f, mes, anterior),
-  csv: (tipo, f) => new Blob([...linhasCsv(tipo, f)], { type: 'text/csv;charset=utf-8' }),
-  importacoes: () => {
-    const db = abrirBanco();
-    return {
-      importacoes: db
-        .prepare('SELECT * FROM importacoes ORDER BY id DESC LIMIT 50')
-        .all()
-        .map((r) => ({ ...r, detalhes: r.detalhes ? JSON.parse(r.detalhes) : [] })),
-      arquivos: db.prepare('SELECT * FROM arquivos ORDER BY nome').all(),
-    };
+  csv: async (tipo, f) => new Blob(await linhasCsv(tipo, f), { type: 'text/csv;charset=utf-8' }),
+  importacoes: async () => {
+    const [importacoes, arquivos] = await Promise.all([
+      q('SELECT * FROM importacoes ORDER BY id DESC LIMIT 50'),
+      q('SELECT * FROM arquivos ORDER BY nome'),
+    ]);
+    return { importacoes: importacoes.map((r) => ({ ...r, detalhes: r.detalhes ? JSON.parse(r.detalhes) : [] })), arquivos };
   },
   verificar: (arquivos, forcar) => verificar(arquivos, forcar),
   importar: (arquivos, opts, id) => importar(arquivos, { ...opts, progresso: (texto) => postMessage({ id, progresso: texto }) }),
-  apagar: () => apagarBanco(),
+  apagar: () => rpc('imp_apagar_tudo', {}),
   iaEsquema: () => esquema(),
   iaConsultar: (sql) => consultar(sql),
 };
 
-// Uma chamada por vez (o banco não é usado em paralelo)
-let fila = Promise.resolve();
-
-self.onmessage = (e) => {
+// As chamadas rodam em paralelo; consultas pedidas ao mesmo tempo vão juntas para o banco
+self.onmessage = async (e) => {
   const { id, fn, args } = e.data;
-  fila = fila.then(async () => {
-    try {
-      await pronto;
-      const res = await funcoes[fn](...args, id);
-      postMessage({ id, ok: true, res });
-    } catch (err) {
-      console.error(err);
-      postMessage({ id, ok: false, erro: err?.message ?? String(err) });
-    } finally {
-      try {
-        liberarComandos();
-      } catch {
-        /* ignora */
-      }
-    }
-  });
+  try {
+    const res = await funcoes[fn](...args, id);
+    postMessage({ id, ok: true, res });
+  } catch (err) {
+    console.error(err);
+    postMessage({ id, ok: false, erro: amigavel(err) });
+  }
 };
+
+function amigavel(err) {
+  const m = err?.message ?? String(err);
+  if (/Não foi possível conectar|Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o banco de dados na nuvem. Verifique a internet e tente de novo.';
+  if (err?.status === 401 && /JWT|token/i.test(m)) return 'Sua sessão expirou. Entre de novo na aba Importações.';
+  if (err?.status === 401 || /Invalid API key|No API key/i.test(m)) return 'A chave do Supabase configurada no site está errada.';
+  if (err?.code === '42501' || /permission denied/i.test(m))
+    return /Sem permissão para importar/.test(m) ? m : 'Sem permissão para isso. Entre na aba Importações com um usuário liberado para importar.';
+  if (/statement timeout|canceling statement/i.test(m)) return 'A consulta demorou demais e foi cancelada. Tente um período menor.';
+  return m;
+}

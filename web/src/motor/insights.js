@@ -1,9 +1,9 @@
 // Insights calculados automaticamente a partir dos filtros da tela.
 // Cada insight: { nivel: 'positivo' | 'alerta' | 'info', titulo, texto, itens?: [{ rotulo, valor, detalhe? }], lista? }
 // "itens" são os poucos destaques do card; "lista" é a relação completa (aberta ao clicar e exportável para Excel):
-//   { colunas: [{ nome, tipo: 'texto' | 'moeda' | 'pct' | 'pp' | 'data' | 'int' }], linhas: [[...]], total }
+//   { colunas: [{ nome, tipo: 'texto' | 'moeda' | 'pct' | 'pp' | 'data' | 'int' }], linhas: [[...]] }
 
-import { abrirBanco } from './db.js';
+import { q, um } from './db.js';
 import { TIPOS } from './tipos.js';
 import { montarWhere, resumo, SITUACAO_GANHA, SITUACAO_PERDIDA } from './consultas.js';
 
@@ -32,19 +32,13 @@ function somarDias(iso, dias) {
   return d.toISOString().slice(0, 10);
 }
 
-function porCampo(tipo, w, campo) {
-  const db = abrirBanco();
-  return new Map(
-    db
-      .prepare(`SELECT COALESCE("${campo}", '(vazio)') AS k, SUM(total) AS v FROM ${TIPOS[tipo].tabela} ${w.sql} GROUP BY 1`)
-      .all(...w.params)
-      .map((r) => [r.k, r.v ?? 0])
-  );
+async function porCampo(tipo, w, campo) {
+  const rows = await q(`SELECT COALESCE("${campo}", '(vazio)') AS k, SUM(total) AS v FROM ${TIPOS[tipo].tabela} ${w.sql} GROUP BY 1`, w.params);
+  return new Map(rows.map((r) => [r.k, r.v ?? 0]));
 }
 
-function dataReferencia(tipo, f) {
-  const db = abrirBanco();
-  const max = db.prepare(`SELECT MAX(data) AS m FROM ${TIPOS[tipo].tabela}`).get().m;
+async function dataReferencia(tipo, f) {
+  const max = (await um(`SELECT MAX(data) AS m FROM ${TIPOS[tipo].tabela}`)).m;
   return f.ate && f.ate < max ? f.ate : max;
 }
 
@@ -68,8 +62,8 @@ function variacaoPeriodo(tipo, r) {
   };
 }
 
-function concentracao(tipo, w) {
-  const pares = [...porCampo(tipo, w, 'cliente').entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+async function concentracao(tipo, w) {
+  const pares = [...(await porCampo(tipo, w, 'cliente')).entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const vals = pares.map(([, v]) => v);
   const total = vals.reduce((s, v) => s + v, 0);
   if (vals.length < 5 || !total) return null;
@@ -96,9 +90,8 @@ function concentracao(tipo, w) {
   };
 }
 
-function variacaoClientes(tipo, w, wAnt) {
-  const atual = porCampo(tipo, w, 'cliente');
-  const ant = porCampo(tipo, wAnt, 'cliente');
+async function variacaoClientes(tipo, w, wAnt) {
+  const [atual, ant] = await Promise.all([porCampo(tipo, w, 'cliente'), porCampo(tipo, wAnt, 'cliente')]);
   const nomes = new Set([...atual.keys(), ...ant.keys()]);
   const deltas = [...nomes].map((c) => ({ c, a: atual.get(c) ?? 0, b: ant.get(c) ?? 0 })).map((x) => ({ ...x, d: x.a - x.b }));
   const sobeTodos = deltas.filter((x) => x.d > 0 && x.b > 0).sort((a, b) => b.d - a.d);
@@ -125,21 +118,21 @@ function variacaoClientes(tipo, w, wAnt) {
   return out;
 }
 
-function novosClientes(tipo, f) {
+async function novosClientes(tipo, f) {
   if (!f.de) return null;
-  const db = abrirBanco();
   const t = TIPOS[tipo];
   const wTudo = montarWhere(tipo, f, { semPeriodo: true });
   const wPer = montarWhere(tipo, f);
-  const primeiras = db
-    .prepare(`SELECT cliente, MIN(data) AS primeira FROM ${t.tabela} ${wTudo.sql} GROUP BY cliente HAVING MIN(data) >= ?`)
-    .all(...wTudo.params, f.de);
+  const [primeiras, valores, minRow] = await Promise.all([
+    q(`SELECT cliente, MIN(data) AS primeira FROM ${t.tabela} ${wTudo.sql} GROUP BY cliente HAVING MIN(data) >= ?`, [...wTudo.params, f.de]),
+    porCampo(tipo, wPer, 'cliente'),
+    um(`SELECT MIN(data) AS m FROM ${t.tabela}`),
+  ]);
   if (!primeiras.length) return null;
   const primeira = new Map(primeiras.map((p) => [p.cliente, p.primeira]));
-  const valores = porCampo(tipo, wPer, 'cliente');
   const novos = [...primeira.keys()].map((c) => ({ c, v: valores.get(c) ?? 0 })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   if (!novos.length) return null;
-  const minData = db.prepare(`SELECT MIN(data) AS m FROM ${t.tabela}`).get().m;
+  const minData = minRow.m;
   return {
     nivel: 'positivo',
     titulo: `${n(novos.length)} clientes novos no período`,
@@ -160,9 +153,8 @@ function margemBruta(r) {
   };
 }
 
-function mixFornecedor(tipo, w, wAnt) {
-  const a = porCampo(tipo, w, 'fornecedor');
-  const b = porCampo(tipo, wAnt, 'fornecedor');
+async function mixFornecedor(tipo, w, wAnt) {
+  const [a, b] = await Promise.all([porCampo(tipo, w, 'fornecedor'), porCampo(tipo, wAnt, 'fornecedor')]);
   const ta = [...a.values()].reduce((s, v) => s + v, 0);
   const tb = [...b.values()].reduce((s, v) => s + v, 0);
   if (!ta) return null;
@@ -189,25 +181,23 @@ function mixFornecedor(tipo, w, wAnt) {
 
 // ---------- específicos ----------
 
-function clientesInativos(tipo, f) {
-  const db = abrirBanco();
+async function clientesInativos(tipo, f) {
   const t = TIPOS[tipo];
-  const ref = dataReferencia(tipo, f);
+  const ref = await dataReferencia(tipo, f);
   if (!ref) return null;
   const w = montarWhere(tipo, f, { semPeriodo: true });
   const limite = somarDias(ref, -90);
   const desde = somarDias(ref, -365);
   const wx = montarWhere(tipo, f, { semPeriodo: true, alias: 'x' });
-  const rows = db
-    .prepare(
-      `WITH ult AS (SELECT cliente, MAX(data) AS ultima FROM ${t.tabela} ${w.sql} GROUP BY cliente)
-       SELECT u.cliente, u.ultima, SUM(x.total) AS valor12m
-       FROM ult u JOIN ${t.tabela} x ON x.cliente = u.cliente
-       ${wx.sql ? `${wx.sql} AND` : 'WHERE'} x.data > date(u.ultima, '-365 days')
-         AND u.ultima < ? AND u.ultima >= ?
-       GROUP BY u.cliente, u.ultima ORDER BY valor12m DESC`
-    )
-    .all(...w.params, ...wx.params, limite, desde);
+  const rows = await q(
+    `WITH ult AS (SELECT cliente, MAX(data) AS ultima FROM ${t.tabela} ${w.sql} GROUP BY cliente)
+     SELECT u.cliente, u.ultima, SUM(x.total) AS valor12m
+     FROM ult u JOIN ${t.tabela} x ON x.cliente = u.cliente
+     ${wx.sql ? `${wx.sql} AND` : 'WHERE'} x.data > to_char(u.ultima::date - 365, 'YYYY-MM-DD')
+       AND u.ultima < ? AND u.ultima >= ?
+     GROUP BY u.cliente, u.ultima ORDER BY valor12m DESC NULLS LAST`,
+    [...w.params, ...wx.params, limite, desde]
+  );
   if (!rows.length) return null;
   return {
     nivel: 'alerta',
@@ -221,20 +211,15 @@ function clientesInativos(tipo, f) {
   };
 }
 
-function pedidosEmAberto(f) {
-  const db = abrirBanco();
+async function pedidosEmAberto(f) {
   const w = montarWhere('pedidos', { ...f, campos: { ...(f.campos ?? {}), status: ['Aberto'] } });
-  const r = db
-    .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor, MIN(data) AS antigo FROM pedidos ${w.sql}`)
-    .get(...w.params);
+  const ref = await dataReferencia('pedidos', f);
+  const [r, velhos, maiores] = await Promise.all([
+    um(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor, MIN(data) AS antigo FROM pedidos ${w.sql}`, w.params),
+    um(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM pedidos ${w.sql} ${w.sql ? 'AND' : 'WHERE'} data < ?`, [...w.params, somarDias(ref, -60)]),
+    q(`SELECT numero, cliente, vendedor, data, SUM(total) AS valor FROM pedidos ${w.sql} GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC NULLS LAST LIMIT ${LIMITE_LISTA}`, w.params),
+  ]);
   if (!r.docs) return null;
-  const ref = dataReferencia('pedidos', f);
-  const velhos = db
-    .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM pedidos ${w.sql} ${w.sql ? 'AND' : 'WHERE'} data < ?`)
-    .get(...w.params, somarDias(ref, -60));
-  const maiores = db
-    .prepare(`SELECT numero, cliente, vendedor, data, SUM(total) AS valor FROM pedidos ${w.sql} GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC LIMIT ${LIMITE_LISTA}`)
-    .all(...w.params);
   return {
     nivel: velhos.docs ? 'alerta' : 'info',
     titulo: `${n(r.docs)} pedidos em aberto: ${R$(r.valor)}`,
@@ -263,7 +248,7 @@ function conversao(r) {
   };
 }
 
-function motivosPerda(rk, f) {
+async function motivosPerda(rk, f) {
   const itens = rk.motivo?.itens ?? [];
   const total = rk.motivo?.total ?? 0;
   if (!total) return null;
@@ -271,12 +256,11 @@ function motivosPerda(rk, f) {
   const principais = itens.filter((i) => i.nome !== '(vazio)' && !i.outros).slice(0, 5);
   const share = semMotivo ? semMotivo.valor / total : 0;
   const wPerd = montarWhere('propostas', { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
-  const todos = abrirBanco()
-    .prepare(
-      `SELECT COALESCE(motivo, '(vazio)') AS motivo, SUM(total) AS valor, COUNT(DISTINCT numero) AS docs
-       FROM propostas ${wPerd.sql} GROUP BY 1 ORDER BY valor DESC`
-    )
-    .all(...wPerd.params);
+  const todos = await q(
+    `SELECT COALESCE(motivo, '(vazio)') AS motivo, SUM(total) AS valor, COUNT(DISTINCT numero) AS docs
+     FROM propostas ${wPerd.sql} GROUP BY 1 ORDER BY valor DESC NULLS LAST`,
+    wPerd.params
+  );
   return {
     nivel: share > 0.3 ? 'alerta' : 'info',
     titulo: principais.length ? `Principal motivo de perda: ${principais[0].nome}` : 'Perdas sem motivo informado',
@@ -286,22 +270,20 @@ function motivosPerda(rk, f) {
   };
 }
 
-function propostasParadas(f) {
-  const db = abrirBanco();
-  const ref = dataReferencia('propostas', f);
+async function propostasParadas(f) {
+  const ref = await dataReferencia('propostas', f);
   const corte = somarDias(ref, -30);
   const w = montarWhere('propostas', { ...f, campos: { ...(f.campos ?? {}), situacao: ['Aguardando'] } });
   const e = w.sql ? `${w.sql} AND` : 'WHERE';
-  const r = db
-    .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM propostas ${e} data < ?`)
-    .get(...w.params, corte);
-  if (!r.docs) return null;
-  const maiores = db
-    .prepare(
+  const [r, maiores] = await Promise.all([
+    um(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM propostas ${e} data < ?`, [...w.params, corte]),
+    q(
       `SELECT numero, cliente, vendedor, data, SUM(total) AS valor FROM propostas ${e} data < ?
-       GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC LIMIT ${LIMITE_LISTA}`
-    )
-    .all(...w.params, corte);
+       GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC NULLS LAST LIMIT ${LIMITE_LISTA}`,
+      [...w.params, corte]
+    ),
+  ]);
+  if (!r.docs) return null;
   return {
     nivel: 'alerta',
     titulo: `${n(r.docs)} propostas "Aguardando" há mais de 30 dias`,
@@ -314,17 +296,17 @@ function propostasParadas(f) {
   };
 }
 
-function conversaoPor(campo, rotulo, w) {
-  const db = abrirBanco();
-  const brutas = db
-    .prepare(
+async function conversaoPor(campo, rotulo, w) {
+  const brutas = (
+    await q(
       `SELECT COALESCE("${campo}", '(vazio)') AS k,
         SUM(CASE WHEN situacao IN (${SITUACAO_GANHA.map((s) => `'${s}'`).join(',')}) THEN total ELSE 0 END) AS g,
         SUM(CASE WHEN situacao IN (${SITUACAO_PERDIDA.map((s) => `'${s}'`).join(',')}) THEN total ELSE 0 END) AS p,
         COUNT(DISTINCT CASE WHEN situacao IN (${[...SITUACAO_GANHA, ...SITUACAO_PERDIDA].map((s) => `'${s}'`).join(',')}) THEN numero END) AS d
-       FROM propostas ${w.sql} GROUP BY 1`
+       FROM propostas ${w.sql} GROUP BY 1`,
+      w.params
     )
-    .all(...w.params)
+  )
     .filter((r) => r.g + r.p > 0)
     .map((r) => ({ ...r, t: r.g / (r.g + r.p) }))
     .sort((a, b) => b.t - a.t);
@@ -345,29 +327,34 @@ function conversaoPor(campo, rotulo, w) {
 
 // ---------- montagem ----------
 
-export function gerarInsights(tipo, f = {}) {
-  const r = resumo(tipo, f);
+export async function gerarInsights(tipo, f = {}) {
   const w = montarWhere(tipo, f);
   const wAnt = montarWhere(tipo, f, { deslocarAnos: -1 });
-  const saida = [];
-  const add = (x) => (Array.isArray(x) ? saida.push(...x) : x && saida.push(x));
-
-  add(variacaoPeriodo(tipo, r));
+  const r = await resumo(tipo, f);
+  let tarefas;
   if (tipo === 'propostas') {
-    add(conversao(r));
-    add(propostasParadas(f));
-    add(motivosPerda(r.rankings, f));
-    add(conversaoPor('vendedor', 'vendedor', w));
-    add(conversaoPor('linha', 'marca', w));
-    add(concentracao(tipo, w));
+    tarefas = [
+      variacaoPeriodo(tipo, r),
+      conversao(r),
+      propostasParadas(f),
+      motivosPerda(r.rankings, f),
+      conversaoPor('vendedor', 'vendedor', w),
+      conversaoPor('linha', 'marca', w),
+      concentracao(tipo, w),
+    ];
   } else {
-    if (tipo === 'pedidos') add(pedidosEmAberto(f));
-    add(margemBruta(r));
-    if (tipo === 'notas') add(clientesInativos(tipo, f));
-    add(variacaoClientes(tipo, w, wAnt));
-    add(novosClientes(tipo, f));
-    add(concentracao(tipo, w));
-    add(mixFornecedor(tipo, w, wAnt));
+    tarefas = [
+      variacaoPeriodo(tipo, r),
+      tipo === 'pedidos' ? pedidosEmAberto(f) : null,
+      margemBruta(r),
+      tipo === 'notas' ? clientesInativos(tipo, f) : null,
+      variacaoClientes(tipo, w, wAnt),
+      novosClientes(tipo, f),
+      concentracao(tipo, w),
+      mixFornecedor(tipo, w, wAnt),
+    ];
   }
+  const saida = [];
+  for (const x of await Promise.all(tarefas)) Array.isArray(x) ? saida.push(...x) : x && saida.push(x);
   return saida;
 }

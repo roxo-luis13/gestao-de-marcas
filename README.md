@@ -1,41 +1,65 @@
 # Gestão de Marcas
 
-App para analisar **propostas**, **pedidos de venda** e **notas fiscais**, direto no navegador.
+App para analisar **propostas**, **pedidos de venda** e **notas fiscais**. Os dados ficam num banco Postgres na
+nuvem (**Supabase**, plano gratuito), então qualquer pessoa com o link vê a mesma versão, em qualquer computador, sem
+instalar nada.
 
-**Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/> (use o Google Chrome ou o Microsoft Edge)
+**Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/> (para importar, use o Google Chrome ou o Microsoft Edge)
 
 ## Como usar
 
-1. Abra o link acima.
-2. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
-   (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
-3. A primeira leitura leva cerca de 30 segundos. Depois, **toda vez que você abrir o link**, o app confere a pasta
-   e importa só o que mudou. Também dá para clicar em **Atualizar dados** a qualquer momento.
+- **Quem só consulta:** abre o link. Não precisa entrar nem instalar nada. O botão **Recarregar** busca os dados
+  mais recentes.
+- **Quem atualiza os dados** (quem tem as planilhas):
+  1. Na aba **Importações**, clique em **Criar conta** com o seu e-mail e uma senha (só na primeira vez) e depois em
+     **Entrar**.
+  2. O seu usuário precisa ser **liberado para importar** no banco (uma vez só; veja abaixo).
+  3. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
+     (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
+  4. O app lê as planilhas **no seu computador** e envia para o banco só o que mudou. Depois disso, toda vez que você
+     abrir o link logado, ele confere a pasta sozinho. Também dá para clicar em **Atualizar dados** a qualquer momento.
 
-## Privacidade
+### Liberar alguém para importar
 
-O site só entrega as telas. As planilhas são lidas **no seu computador** e os dados ficam guardados no próprio
-navegador (IndexedDB). Nada é enviado para o GitHub nem para qualquer servidor. Se você limpar os dados de
-navegação, basta conectar a pasta de novo para reconstruir tudo.
+No painel do Supabase, abra o projeto **gestao-de-marcas** → **SQL Editor** e rode (trocando o e-mail):
 
-A única exceção é a aba **Assistente IA** (veja abaixo), que só funciona se você configurar uma chave.
+```sql
+insert into importadores (user_id) select id from auth.users where email = 'pessoa@empresa.com.br';
+```
+
+Para tirar a permissão: `delete from importadores where user_id = (select id from auth.users where email = '...');`
+
+## Segurança e privacidade
+
+- O site usa a chave **publishable** do Supabase, que é pública por natureza (vai dentro de qualquer site) e por isso
+  está no código (`vite.config.js`). Com ela só dá para **ler**: no banco, o papel `anon` não pode gravar, as tabelas
+  têm RLS só com leitura, e as consultas rodam em funções somente leitura.
+- **Gravar** exige login de um usuário que esteja na tabela `importadores`. As gravações passam só pelas funções
+  `imp_*` (veja `migrations/0002`), que conferem isso no próprio banco.
+- **Nunca** coloque no código a chave *secret* / *service_role* nem a senha do banco.
+- **Atenção:** quem tiver o link consegue **ler** os dados (não alterar nem apagar). Não divulgue o link fora da
+  equipe.
+
+## ToDo
+
+A aba **ToDo** funciona como o Microsoft To Do (Meu dia, Importante, Planejado, listas, subtarefas, prazos,
+repetição e retornos). Sem login, as tarefas ficam só no navegador. **Com login**, ficam na nuvem: só você vê as suas, e
+elas aparecem em qualquer computador em que você entrar. Na primeira vez que você entra, as tarefas que já estavam no
+navegador vão junto para a nuvem.
 
 ## Assistente IA
 
-Na aba **Assistente IA** você pergunta em português sobre seus dados ("quais clientes pararam de comprar?",
-"conversão por vendedor em 2026", "e no ano passado?") e uma IA responde. Dá para escolher entre **DeepSeek**
-(padrão) e **Groq** na tela de configuração.
+Na aba **Assistente IA** você pergunta em português sobre os dados ("quais clientes pararam de comprar?",
+"conversão por vendedor em 2026", "e no ano passado?"). Dá para escolher entre **DeepSeek** (padrão) e **Groq**.
 
-- **Responde só sobre os dados importados.** Perguntas fora disso são recusadas.
-- **Acesso somente leitura:** a IA só consegue rodar consultas `SELECT` no banco do navegador. Cada consulta feita
-  aparece na resposta para você conferir.
-- **Lembra a conversa:** dá para fazer perguntas de continuação.
-- **Histórico opcional:** as conversas ficam salvas neste navegador (dá para desligar, apagar ou exportar em `.md`).
+- **Responde só sobre os dados do banco.** Perguntas fora disso são recusadas.
+- **Somente leitura:** a IA só roda `SELECT`, com a chave pública do Supabase (que o próprio banco impede de
+  alterar qualquer coisa, com limite de 30 s por consulta). Cada consulta aparece na resposta para conferência.
+- **Lembra a conversa** e tem **histórico opcional** salvo no navegador.
 
-Para usar, crie uma chave em <https://platform.deepseek.com> (*API Keys*; a DeepSeek cobra por uso, então adicione
-saldo em *Top up*) ou em <https://console.groq.com>, e cole em **Configurar** dentro do app. A chave
-fica só neste navegador; **nunca coloque a chave no código ou no GitHub**. Ao usar o assistente, **suas perguntas e
-os resultados das consultas** são enviados para o provedor escolhido.
+A chave da IA é de cada pessoa: crie em <https://platform.deepseek.com> (cobrado por uso) ou
+<https://console.groq.com> e cole em **Configurar**. Ela fica só no navegador; **nunca coloque a chave no código ou
+no GitHub**. Ao usar o assistente, as perguntas e os resultados das consultas vão para o provedor escolhido.
 
 ## Arquivos de origem
 
@@ -47,22 +71,29 @@ O tipo é reconhecido pelo começo do nome:
 | `geral.pv` | Pedidos de Venda |
 | `geral.nf` | Notas Fiscais |
 
-O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Se a mesma proposta /
-pedido / NF aparecer em mais de um arquivo, vale a versão do arquivo importado por último — nada fica duplicado.
+O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Precisa ser `.xlsx`
+(arquivos `.xls` antigos devem ser salvos de novo como `.xlsx`). Se a mesma proposta / pedido / NF aparecer em mais
+de um arquivo, vale a versão do arquivo importado por último, sem duplicar.
+
+## Custos
+
+Tudo foi pensado para o **plano gratuito** do Supabase (500 MB de banco) e do GitHub Pages. No plano Free não há
+cobrança automática. Projetos sem nenhum acesso por 7 dias são pausados e podem ser reativados no painel sem custo.
+Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-Tudo roda no navegador:
-
-- `web/src/motor/` — "motor" que roda num Web Worker
-  - `db.js` — SQLite em WebAssembly (sql.js), salvo no IndexedDB
-  - `importacao.js` — leitura dos Excel (ExcelJS) e gravação sem duplicar
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo
+- `web/src/motor/` — roda num Web Worker no navegador
+  - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
+  - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)
   - `tipos.js` — colunas, filtros e chaves de cada base
-  - `consultas.js` — filtros, KPIs, séries e rankings
-  - `insights.js` — insights automáticos
-  - `ia.js` — descrição do banco e consultas somente leitura para o assistente
-- `web/src/ia/` — assistente de IA (DeepSeek ou Groq, histórico, Markdown seguro)
+  - `consultas.js`, `insights.js` — filtros, KPIs, séries, rankings e insights
+  - `ia.js` — descrição do banco e validação das consultas do assistente
+- `web/src/auth.ts` — login (Supabase Auth)
 - `web/src/pasta.ts` — acesso à pasta de origem (File System Access API)
+- `web/src/ia/` — assistente de IA
+- `web/src/todo/`, `web/src/components/Todo.tsx` — ToDo
 - `web/src/components/` — telas em React + Recharts
 
 A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages.

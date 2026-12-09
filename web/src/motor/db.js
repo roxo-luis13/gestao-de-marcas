@@ -1,166 +1,117 @@
-// Banco SQLite rodando dentro do navegador (sql.js / WebAssembly).
-// Expõe a mesma interface usada pelas consultas: db.prepare(sql).all/get/run/iterate e db.exec.
-// O arquivo do banco é guardado no IndexedDB do navegador, no próprio computador.
-import initSqlJs from 'sql.js/dist/sql-wasm-browser.js';
-import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
-import { TIPOS, todasColunas, semPrefixoLinha, operacaoCfop } from './tipos.js';
-import { idbLer, idbGravar, idbApagar } from './idb.js';
+// Banco de dados na nuvem (Postgres no Supabase), consultado pela API do Supabase com a chave
+// PUBLISHABLE (pública por natureza). Ela só consegue LER: no banco, o papel "anon" não tem
+// permissão de gravar, e as consultas rodam em funções somente leitura (veja migrations/0001).
+// Quem entra com e-mail e senha e está liberado como importador também grava, mas só pelas
+// funções imp_* (migrations/0002), que conferem a permissão no próprio banco.
+//
+// Consultas pedidas no mesmo instante são juntadas e enviadas numa única chamada (menos espera).
 
-const CHAVE = 'banco-sqlite';
-let SQL;
-let bruto; // instância sql.js
-let adaptador;
-const abertos = new Set(); // statements a liberar ao fim de cada chamada
+/* global __SUPABASE_URL__, __SUPABASE_KEY__ */
+const URL_API = (__SUPABASE_URL__ || '').replace(/\/+$/, '');
+const CHAVE = __SUPABASE_KEY__;
 
-const valores = (p) => p.map((v) => (v === undefined ? null : v));
+export const bancoConfigurado = !!(URL_API && CHAVE);
+const MAX_LOTE = 40;
 
-class Comando {
-  constructor(sql) {
-    this.st = bruto.prepare(sql);
-    abertos.add(this);
-  }
-  all(...p) {
-    const st = this.st;
-    st.bind(valores(p));
-    const out = [];
-    while (st.step()) out.push(st.getAsObject());
-    st.reset();
-    return out;
-  }
-  get(...p) {
-    const st = this.st;
-    st.bind(valores(p));
-    const r = st.step() ? st.getAsObject() : undefined;
-    st.reset();
-    return r;
-  }
-  run(...p) {
-    this.st.run(valores(p));
-    const changes = bruto.getRowsModified();
-    const lastInsertRowid = bruto.exec('SELECT last_insert_rowid()')[0]?.values[0][0];
-    return { changes, lastInsertRowid };
-  }
-  *iterate(...p) {
-    const st = this.st;
-    st.bind(valores(p));
-    try {
-      while (st.step()) yield st.getAsObject();
-    } finally {
-      st.reset();
-    }
-  }
-  liberar() {
-    try {
-      this.st.free();
-    } catch {
-      /* já liberado */
-    }
-    abertos.delete(this);
-  }
+// Token de quem está logado (vem da tela). Sem ele, as chamadas usam só a chave pública.
+let token = null;
+export function definirSessao(t) {
+  token = t || null;
 }
 
-export async function iniciarBanco() {
-  if (adaptador) return adaptador;
-  SQL = await initSqlJs({ locateFile: () => wasmUrl });
-  const salvo = await idbLer(CHAVE).catch(() => null);
-  bruto = salvo ? new SQL.Database(new Uint8Array(salvo)) : new SQL.Database();
-  adaptador = {
-    prepare: (sql) => new Comando(sql),
-    exec: (sql) => bruto.exec(sql),
-  };
-  criarEstrutura(adaptador);
-  return adaptador;
-}
-
-export function abrirBanco() {
-  if (!adaptador) throw new Error('Banco ainda não carregado');
-  return adaptador;
-}
-
-/** Libera os statements criados durante uma chamada. */
-export function liberarComandos() {
-  for (const c of [...abertos]) c.liberar();
-}
-
-export async function salvarBanco() {
-  liberarComandos();
-  const dados = bruto.export();
-  await idbGravar(CHAVE, dados.buffer);
-  return dados.byteLength;
-}
-
-export async function apagarBanco() {
-  liberarComandos();
-  bruto.close();
-  await idbApagar(CHAVE);
-  bruto = new SQL.Database();
-  criarEstrutura(adaptador);
-}
-
-function criarEstrutura(db) {
-  for (const [tipo, t] of Object.entries(TIPOS)) {
-    const tipoSql = (c) => (c.tipo === 'numero' ? 'REAL' : 'TEXT');
-    db.exec(`CREATE TABLE IF NOT EXISTS ${t.tabela} (
-      id INTEGER PRIMARY KEY,
-      ${todasColunas(tipo).map((c) => `"${c.col}" ${tipoSql(c)}`).join(',\n      ')},
-      arquivo TEXT NOT NULL
-    )`);
-    const existentes = new Set(db.prepare(`PRAGMA table_info(${t.tabela})`).all().map((r) => r.name));
-    for (const c of todasColunas(tipo)) {
-      if (!existentes.has(c.col)) db.exec(`ALTER TABLE ${t.tabela} ADD COLUMN "${c.col}" ${tipoSql(c)}`);
-    }
-    // Poucos índices: o banco fica menor e as consultas em memória já são rápidas
-    for (const c of ['data', 'arquivo', 'cliente']) db.exec(`CREATE INDEX IF NOT EXISTS ix_${t.tabela}_${c} ON ${t.tabela}("${c}")`);
+// Troca cada "?" (fora de textos entre aspas) pelo parâmetro correspondente, lido do jsonb $1.
+function placeholders(texto, params) {
+  let i = 0;
+  let aspas = null;
+  let out = '';
+  for (const ch of texto) {
+    if (aspas) {
+      if (ch === aspas) aspas = null;
+      out += ch;
+    } else if (ch === "'" || ch === '"') {
+      aspas = ch;
+      out += ch;
+    } else if (ch === '?') {
+      const v = params[i];
+      const ref = `($1->>${i++})`;
+      out += v == null ? 'NULL' : typeof v === 'number' ? `(${ref}::${Number.isInteger(v) ? 'bigint' : 'float8'})` : ref;
+    } else out += ch;
   }
-  db.exec(`CREATE TABLE IF NOT EXISTS arquivos (
-    nome TEXT PRIMARY KEY, tipo TEXT NOT NULL, hash TEXT NOT NULL, tamanho INTEGER,
-    modificado_em TEXT, importado_em TEXT NOT NULL, linhas INTEGER
-  )`);
-  migrarDados(db);
-  db.exec(`CREATE TABLE IF NOT EXISTS importacoes (
-    id INTEGER PRIMARY KEY, inicio TEXT NOT NULL, fim TEXT, origem TEXT, status TEXT, resumo TEXT, detalhes TEXT
-  )`);
-  liberarComandos();
+  return out;
 }
 
-// Ajusta dados já gravados quando as regras mudam (roda ao abrir; é idempotente)
-function migrarDados(db) {
-  for (const col of ['linha', 'nome_linha']) {
-    const valores = db.prepare(`SELECT DISTINCT "${col}" AS v FROM propostas WHERE "${col}" LIKE 'LINHA%'`).all();
-    const upd = db.prepare(`UPDATE propostas SET "${col}" = ? WHERE "${col}" = ?`);
-    for (const { v } of valores) upd.run(semPrefixoLinha(v), v);
-  }
-  const cfops = db.prepare('SELECT DISTINCT cfop FROM notas WHERE operacao IS NULL').all();
-  const upd = db.prepare('UPDATE notas SET operacao = ? WHERE cfop IS ? AND operacao IS NULL');
-  for (const { cfop } of cfops) upd.run(operacaoCfop(cfop), cfop);
+function converter(linhas, arrayMode) {
+  if (!arrayMode) return linhas;
+  const colunas = linhas.length ? Object.keys(linhas[0]) : [];
+  return { colunas, linhas: linhas.map((l) => colunas.map((c) => l[c])) };
 }
 
-/**
- * Executa uma consulta SOMENTE DE LEITURA (usada pelo assistente de IA).
- * O texto já foi validado em ia.js; aqui o próprio SQLite também bloqueia escrita (query_only).
- */
-export function consultaSomenteLeitura(sql, limite) {
-  bruto.exec('PRAGMA query_only = 1');
-  let st;
+export async function rpc(funcao, corpo) {
+  let res;
+  const headers = { apikey: CHAVE, 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    st = bruto.prepare(sql);
-    const colunas = st.getColumnNames();
-    const linhas = [];
-    let truncado = false;
-    while (st.step()) {
-      if (linhas.length >= limite) {
-        truncado = true;
-        break;
-      }
-      linhas.push(st.get());
-    }
-    return { colunas, linhas, truncado };
-  } finally {
+    res = await fetch(`${URL_API}/rest/v1/rpc/${funcao}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(corpo),
+    });
+  } catch (e) {
+    throw new Error(`Não foi possível conectar ao banco de dados: ${e.message}`);
+  }
+  const texto = await res.text();
+  let dados;
+  try { dados = JSON.parse(texto); } catch { dados = null; }
+  if (!res.ok) {
+    const err = new Error(dados?.message || `Erro do banco (HTTP ${res.status}): ${texto.slice(0, 200)}`);
+    err.code = dados?.code;
+    err.status = res.status;
+    throw err;
+  }
+  return dados;
+}
+
+let fila = [];
+let agendado = false;
+
+async function enviar(lote) {
+  if (lote.length === 1) {
+    const p = lote[0];
     try {
-      st?.free();
-    } catch {
-      /* ignora */
+      p.ok(converter(await rpc('consultar', { consulta: p.texto, parametros: p.params }), p.arrayMode));
+    } catch (e) {
+      p.falha(e);
     }
-    bruto.exec('PRAGMA query_only = 0');
+    return;
+  }
+  try {
+    const res = await rpc('consultar_lote', { consultas: lote.map((p) => ({ q: p.texto, p: p.params })) });
+    res.forEach((r, i) => lote[i].ok(converter(r, lote[i].arrayMode)));
+  } catch {
+    // se uma consulta do lote falhar, as outras rodam separadas (cada uma com seu próprio erro)
+    await Promise.all(lote.map((p) => enviar([p])));
   }
 }
+
+function descarregar() {
+  agendado = false;
+  const todas = fila;
+  fila = [];
+  for (let i = 0; i < todas.length; i += MAX_LOTE) enviar(todas.slice(i, i + MAX_LOTE));
+}
+
+/** Executa uma consulta; devolve as linhas como objetos. Parâmetros com "?". */
+export function q(texto, params = [], { arrayMode = false } = {}) {
+  if (!bancoConfigurado) return Promise.reject(new Error('Banco de dados não configurado neste site (faltam SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY no build).'));
+  const limpo = texto.trim().replace(/;\s*$/, '');
+  return new Promise((ok, falha) => {
+    fila.push({ texto: params.length ? placeholders(limpo, params) : limpo, params, arrayMode, ok, falha });
+    if (!agendado) {
+      agendado = true;
+      setTimeout(descarregar, 0);
+    }
+  });
+}
+
+/** Primeira linha do resultado. */
+export const um = async (texto, params = []) => (await q(texto, params))[0];

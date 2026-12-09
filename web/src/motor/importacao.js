@@ -1,6 +1,7 @@
-// Leitura dos Excel e gravação no banco do navegador.
+// Leitura dos Excel (no navegador) e envio para o banco na nuvem.
+// As gravações passam pelas funções imp_* do banco, que só aceitam quem está logado como importador.
 import ExcelJS from 'exceljs';
-import { abrirBanco, salvarBanco } from './db.js';
+import { q, rpc } from './db.js';
 import { TIPOS, tipoDoArquivo, todasColunas, limpa } from './tipos.js';
 
 const normaliza = (s) =>
@@ -106,32 +107,53 @@ async function lerPlanilha(buffer, tipo) {
 
 // ---------- gravação ----------
 
-function gravar(db, tipo, nomeArquivo, linhas) {
+const LOTE = 1000; // linhas por envio
+const LOTE_CHAVES = 5000;
+const PARALELO = 3; // envios ao mesmo tempo
+
+async function emParalelo(tarefas, limite) {
+  let i = 0;
+  const rodar = async () => {
+    while (i < tarefas.length) await tarefas[i++]();
+  };
+  await Promise.all(Array.from({ length: Math.min(limite, tarefas.length) }, rodar));
+}
+
+async function gravar(tipo, nomeArquivo, linhas, progresso) {
   const t = TIPOS[tipo];
   const cols = todasColunas(tipo).map((c) => c.col);
   const chave = (r) => t.chaveDocumento.map((k) => r[k] ?? '').join('|');
-  const exprChave = t.chaveDocumento.map((k) => `COALESCE("${k}",'')`).join(` || '|' || `);
+  const fmt = (n) => n.toLocaleString('pt-BR');
 
-  db.exec('BEGIN');
-  try {
-    // 1) remove o que veio antes deste mesmo arquivo
-    db.prepare(`DELETE FROM ${t.tabela} WHERE arquivo = ?`).run(nomeArquivo);
-    // 2) documentos deste arquivo que vieram de OUTRO arquivo são substituídos (sem duplicar)
-    db.exec('CREATE TEMP TABLE IF NOT EXISTS _chaves (k TEXT PRIMARY KEY); DELETE FROM _chaves;');
-    const insChave = db.prepare('INSERT OR IGNORE INTO _chaves (k) VALUES (?)');
-    for (const r of linhas) insChave.run(chave(r));
-    const substituidas = db.prepare(`DELETE FROM ${t.tabela} WHERE (${exprChave}) IN (SELECT k FROM _chaves)`).run().changes;
-    // 3) insere
-    const ins = db.prepare(
-      `INSERT INTO ${t.tabela} (${cols.map((c) => `"${c}"`).join(',')}, arquivo) VALUES (${cols.map(() => '?').join(',')}, ?)`
-    );
-    for (const r of linhas) ins.run(...cols.map((c) => r[c] ?? null), nomeArquivo);
-    db.exec('COMMIT');
-    return { substituidas };
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
+  // 1) remove o que veio antes deste mesmo arquivo
+  progresso(`Enviando ${nomeArquivo}: limpando a versão anterior…`);
+  await rpc('imp_apagar_arquivo', { tipo, arquivo: nomeArquivo });
+
+  // 2) insere em lotes
+  let enviadas = 0;
+  const tarefas = [];
+  for (let i = 0; i < linhas.length; i += LOTE) {
+    const lote = linhas.slice(i, i + LOTE).map((r) => {
+      const o = { arquivo: nomeArquivo };
+      for (const c of cols) o[c] = r[c] ?? null;
+      return o;
+    });
+    tarefas.push(async () => {
+      await rpc('imp_inserir', { tipo, linhas: lote });
+      enviadas += lote.length;
+      progresso(`Enviando ${nomeArquivo}: ${fmt(enviadas)} de ${fmt(linhas.length)} linhas…`);
+    });
   }
+  await emParalelo(tarefas, PARALELO);
+
+  // 3) documentos deste arquivo que estavam em OUTRO arquivo: a versão antiga sai (sem duplicar).
+  //    Fica por último: se algo falhar no meio, nada é perdido (no máximo fica duplicado até a próxima importação).
+  const chaves = [...new Set(linhas.map(chave))];
+  let substituidas = 0;
+  for (let i = 0; i < chaves.length; i += LOTE_CHAVES) {
+    substituidas += await rpc('imp_substituir', { tipo, arquivo: nomeArquivo, chaves: chaves.slice(i, i + LOTE_CHAVES) });
+  }
+  return { substituidas };
 }
 
 // ---------- fluxo ----------
@@ -140,15 +162,14 @@ function gravar(db, tipo, nomeArquivo, linhas) {
  * Recebe a lista de arquivos da pasta (nome, tamanho, modificado) e devolve os nomes
  * que precisam ser lidos (novos ou com tamanho/data diferentes).
  */
-export function verificar(arquivos, forcar = false) {
-  const db = abrirBanco();
-  const sel = db.prepare('SELECT tamanho, modificado_em FROM arquivos WHERE nome = ?');
+export async function verificar(arquivos, forcar = false) {
+  const salvos = new Map((await q('SELECT nome, tamanho, modificado_em FROM arquivos')).map((r) => [r.nome, r]));
   return arquivos
     .filter((a) => ehExcel(a.nome) && tipoDoArquivo(a.nome))
     .filter((a) => {
       if (forcar) return true;
-      const ant = sel.get(a.nome);
-      return !ant || ant.tamanho !== a.tamanho || ant.modificado_em !== a.modificado;
+      const ant = salvos.get(a.nome);
+      return !ant || Number(ant.tamanho) !== a.tamanho || ant.modificado_em !== a.modificado;
     })
     .map((a) => a.nome);
 }
@@ -158,70 +179,66 @@ export function verificar(arquivos, forcar = false) {
  *        os que precisam ser lidos vêm com buffer
  */
 export async function importar(arquivos, { origem = 'manual', forcar = false, progresso = () => {} } = {}) {
-  const db = abrirBanco();
-  const inicio = new Date().toISOString();
-  const idImp = Number(db.prepare('INSERT INTO importacoes (inicio, origem, status) VALUES (?, ?, ?)').run(inicio, origem, 'rodando').lastInsertRowid);
+  const idImp = await rpc('imp_inicio', { origem });
+  const salvos = new Map((await q('SELECT nome, hash FROM arquivos')).map((r) => [r.nome, r]));
   const detalhes = [];
   let status = 'ok';
   const paraLer = arquivos.filter((a) => a.buffer);
   let feitos = 0;
 
-  for (const a of [...arquivos].sort((x, y) => x.nome.localeCompare(y.nome))) {
-    if (!ehExcel(a.nome)) continue;
-    const tipo = tipoDoArquivo(a.nome);
-    if (!tipo) {
-      detalhes.push({ arquivo: a.nome, situacao: 'ignorado', mensagem: 'Nome não reconhecido (esperado geral.prop / geral.pv / geral.nf)' });
-      continue;
-    }
-    if (!a.buffer) {
-      detalhes.push({ arquivo: a.nome, tipo, situacao: 'sem alteração' });
-      continue;
-    }
-    feitos++;
-    try {
-      progresso(`Lendo ${a.nome} (${feitos} de ${paraLer.length})…`);
-      const anterior = db.prepare('SELECT hash FROM arquivos WHERE nome = ?').get(a.nome);
-      const h = await hash(a.buffer);
-      if (!forcar && anterior && anterior.hash === h) {
-        db.prepare('UPDATE arquivos SET tamanho = ?, modificado_em = ? WHERE nome = ?').run(a.tamanho, a.modificado, a.nome);
+  try {
+    for (const a of [...arquivos].sort((x, y) => x.nome.localeCompare(y.nome))) {
+      if (!ehExcel(a.nome)) continue;
+      const tipo = tipoDoArquivo(a.nome);
+      if (!tipo) {
+        detalhes.push({ arquivo: a.nome, situacao: 'ignorado', mensagem: 'Nome não reconhecido (esperado geral.prop / geral.pv / geral.nf)' });
+        continue;
+      }
+      if (!a.buffer) {
         detalhes.push({ arquivo: a.nome, tipo, situacao: 'sem alteração' });
         continue;
       }
-      const { linhas, faltando } = await lerPlanilha(a.buffer, tipo);
-      progresso(`Gravando ${a.nome} (${linhas.length.toLocaleString('pt-BR')} linhas)…`);
-      const r = gravar(db, tipo, a.nome, linhas);
-      db.prepare(
-        `INSERT INTO arquivos (nome, tipo, hash, tamanho, modificado_em, importado_em, linhas) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(nome) DO UPDATE SET tipo=excluded.tipo, hash=excluded.hash, tamanho=excluded.tamanho,
-           modificado_em=excluded.modificado_em, importado_em=excluded.importado_em, linhas=excluded.linhas`
-      ).run(a.nome, tipo, h, a.tamanho, a.modificado, new Date().toISOString(), linhas.length);
-      detalhes.push({
-        arquivo: a.nome,
-        tipo,
-        situacao: anterior ? 'atualizado' : 'novo',
-        linhas: linhas.length,
-        substituidas: r.substituidas,
-        aviso: faltando.length ? `Colunas não encontradas: ${faltando.join(', ')}` : undefined,
-      });
-    } catch (e) {
-      status = 'com erros';
-      detalhes.push({ arquivo: a.nome, tipo, situacao: 'erro', mensagem: e.message });
+      feitos++;
+      try {
+        progresso(`Lendo ${a.nome} (${feitos} de ${paraLer.length})…`);
+        const anterior = salvos.get(a.nome);
+        const h = await hash(a.buffer);
+        if (!forcar && anterior && anterior.hash === h) {
+          await rpc('imp_tocar_arquivo', { nome: a.nome, tamanho: a.tamanho, modificado: a.modificado });
+          detalhes.push({ arquivo: a.nome, tipo, situacao: 'sem alteração' });
+          continue;
+        }
+        const { linhas, faltando } = await lerPlanilha(a.buffer, tipo);
+        const r = await gravar(tipo, a.nome, linhas, progresso);
+        await rpc('imp_registrar_arquivo', { nome: a.nome, tipo, hash: h, tamanho: a.tamanho, modificado: a.modificado, linhas: linhas.length });
+        detalhes.push({
+          arquivo: a.nome,
+          tipo,
+          situacao: anterior ? 'atualizado' : 'novo',
+          linhas: linhas.length,
+          substituidas: r.substituidas,
+          aviso: faltando.length ? `Colunas não encontradas: ${faltando.join(', ')}` : undefined,
+        });
+      } catch (e) {
+        status = 'com erros';
+        detalhes.push({ arquivo: a.nome, tipo, situacao: 'erro', mensagem: e.message });
+        if (e?.code === '42501' || e?.status === 401) throw e; // sem permissão: não adianta tentar os outros
+      }
     }
+  } catch (e) {
+    status = 'com erros';
+    if (!detalhes.some((d) => d.mensagem === e.message)) detalhes.push({ situacao: 'erro', mensagem: e.message });
   }
 
   const importados = detalhes.filter((d) => d.situacao === 'novo' || d.situacao === 'atualizado');
   const resumo = importados.length
     ? `${importados.length} arquivo(s) importado(s), ${importados.reduce((s, d) => s + d.linhas, 0).toLocaleString('pt-BR')} linhas`
     : detalhes.some((d) => d.situacao === 'erro')
-      ? 'Erro ao importar'
+      ? `Erro ao importar: ${detalhes.find((d) => d.situacao === 'erro').mensagem}`
       : !detalhes.length
         ? 'Nenhum arquivo geral.prop / geral.pv / geral.nf encontrado'
         : 'Nenhuma alteração encontrada';
 
-  db.prepare('UPDATE importacoes SET fim = ?, status = ?, resumo = ?, detalhes = ? WHERE id = ?').run(
-    new Date().toISOString(), status, resumo, JSON.stringify(detalhes), idImp
-  );
-  progresso('Salvando no navegador…');
-  await salvarBanco();
+  await rpc('imp_fim', { id: idImp, status, resumo, detalhes: JSON.stringify(detalhes) }).catch(() => {});
   return { status, resumo, detalhes, houveMudanca: importados.length > 0 };
 }

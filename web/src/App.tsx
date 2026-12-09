@@ -5,6 +5,7 @@ import Importacoes from './components/Importacoes';
 import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
 import Todo from './components/Todo';
+import { observarUsuario, atualizarUsuario, Usuario } from './auth';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
 type Aba = Tipo | 'importacoes' | 'ia' | 'todo';
@@ -21,11 +22,13 @@ const ABAS: { id: Aba; rotulo: string }[] = [
 export default function App() {
   const [aba, setAba] = useState<Aba>(() => (localStorage.getItem('gm.aba') as Aba) || 'propostas');
   const [versao, setVersao] = useState(0); // muda após importar → recarrega as telas
-  const [contagem, setContagem] = useState<{ propostas: number; pedidos: number; notas: number } | null>(null);
+  const [contagem, setContagem] = useState<{ configurado: boolean; propostas: number; pedidos: number; notas: number } | null>(null);
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [pasta, setPasta] = useState<EstadoPasta>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; erro?: boolean } | null>(null);
   const inicializado = useRef(false);
+  const conferiuPasta = useRef(false);
 
   useEffect(() => localStorage.setItem('gm.aba', aba), [aba]);
 
@@ -78,24 +81,42 @@ export default function App() {
     }
   }
 
-  // Ao abrir: carrega o banco do navegador e, se a pasta já estiver autorizada, atualiza sozinho
+  async function recarregar() {
+    setAviso(null);
+    try {
+      await recarregarContagem();
+      setVersao((v) => v + 1);
+    } catch (e: any) {
+      setAviso({ texto: e.message, erro: true });
+    }
+  }
+
+  // Login: quem entra (e está liberado) pode importar; o token vai para o worker
+  useEffect(() => observarUsuario(setUsuario), []);
+
+  // Ao abrir: conta os dados do banco na nuvem
   useEffect(() => {
     if (inicializado.current) return;
     inicializado.current = true;
     (async () => {
-      setProgresso('Carregando dados salvos…');
+      setProgresso('Conectando ao banco…');
       try {
         await recarregarContagem();
-        const p = pastaSuportada ? await estadoPasta() : null;
-        setPasta(p);
-        setProgresso(null);
-        if (p?.permissao === 'granted') await atualizar(false, 'ao abrir o app');
+        setPasta(pastaSuportada ? await estadoPasta() : null);
       } catch (e: any) {
         setAviso({ texto: `Erro ao carregar: ${e.message}`, erro: true });
+      } finally {
         setProgresso(null);
       }
     })();
   }, []);
+
+  // Importador logado com a pasta já autorizada: confere a pasta e envia o que mudou
+  useEffect(() => {
+    if (!usuario?.importador || !contagem || conferiuPasta.current) return;
+    conferiuPasta.current = true;
+    if (pasta?.permissao === 'granted') atualizar(false, 'ao abrir o app');
+  }, [usuario, contagem, pasta]);
 
   const semDados = contagem && contagem.propostas + contagem.pedidos + contagem.notas === 0;
 
@@ -120,6 +141,17 @@ export default function App() {
             <span className="progresso" role="status">
               <span className="giro" aria-hidden /> {progresso}
             </span>
+          ) : !usuario?.importador ? (
+            <>
+              {!usuario && (
+                <button className="botao link" onClick={() => setAba('importacoes')} title="Login para importar planilhas e guardar o ToDo na nuvem">
+                  Entrar
+                </button>
+              )}
+              <button className="botao" onClick={recarregar} title="Busca os dados mais recentes do banco">
+                Recarregar
+              </button>
+            </>
           ) : pasta ? (
             <>
               <span className="sutil">Pasta: {pasta.nome}</span>
@@ -140,7 +172,7 @@ export default function App() {
         </div>
       </header>
 
-      {pasta && pasta.permissao !== 'granted' && !progresso && (
+      {usuario?.importador && pasta && pasta.permissao !== 'granted' && !progresso && (
         <div className="faixa info" role="status">
           O navegador pede sua confirmação para ler a pasta <b>{pasta.nome}</b>.
           <button className="botao primario" onClick={() => atualizar(true, 'ao abrir o app')}>
@@ -161,14 +193,25 @@ export default function App() {
 
       <main>
         {aba === 'todo' ? (
-          <Todo />
+          <Todo key={usuario?.id ?? 'local'} usuario={usuario} />
         ) : !contagem ? (
-          <div className="vazio">Carregando…</div>
+          <div className="vazio">{aviso?.erro ? 'Não foi possível carregar os dados.' : 'Carregando…'}</div>
+        ) : !contagem.configurado ? (
+          <div className="vazio">Banco de dados não configurado neste site.</div>
         ) : semDados && aba !== 'importacoes' ? (
-          <BoasVindas pasta={pasta} ocupado={!!progresso} onConectar={conectar} onArquivos={escolherArquivos} />
+          <BoasVindas
+            usuario={usuario}
+            pasta={pasta}
+            ocupado={!!progresso}
+            onConectar={conectar}
+            onArquivos={escolherArquivos}
+            onEntrar={() => setAba('importacoes')}
+          />
         ) : aba === 'importacoes' ? (
           <Importacoes
             versao={versao}
+            usuario={usuario}
+            onVerificarUsuario={async () => setUsuario(await atualizarUsuario())}
             pasta={pasta}
             ocupado={!!progresso}
             onConectar={conectar}
