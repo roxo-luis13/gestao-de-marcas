@@ -18,22 +18,24 @@ export default function Importacoes({ versao }: { versao: number }) {
     <div className="painel">
       <section className="cartao">
         <h3>Como atualizar os dados</h3>
-        <p>
-          Os dados ficam num banco de dados na nuvem e todos que abrem o link veem a mesma versão. A atualização é feita por quem tem as planilhas, no
-          próprio computador:
-        </p>
+        <p>Os dados ficam num banco de dados na nuvem e todos que abrem o link veem a mesma versão.</p>
         <ol>
           <li>
-            Coloque os arquivos na pasta <code>C:\Origem</code>. Os nomes que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code>{' '}
-            vão para Propostas, Pedidos e Notas Fiscais.
+            Coloque as planilhas na <b>pasta do Google Drive</b> da empresa. Os nomes que começam com <code>geral.prop</code>, <code>geral.pv</code> e{' '}
+            <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais.
           </li>
           <li>
-            Dê dois cliques em <code>importar.bat</code>, na pasta do projeto, ou rode <code>npm run importar -- "C:\Origem"</code>.
+            A importação roda sozinha <b>de hora em hora</b>. Para não esperar, abra a aba <i>Actions</i> do repositório no GitHub, escolha{' '}
+            <b>Importar do Google Drive</b> e clique em <b>Run workflow</b>.
           </li>
           <li>
             Depois, clique em <b>Recarregar</b> aqui no app.
           </li>
         </ol>
+        <p className="sutil pequeno">
+          Também dá para importar de uma pasta do computador: <code>importar.bat</code> (lê <code>C:\Origem</code>) ou{' '}
+          <code>npm run importar -- "C:\Origem"</code>.
+        </p>
         <p className="sutil pequeno">
           Só arquivos novos ou alterados são enviados. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
           duplicado. Este site só lê o banco; ele não consegue alterar nada.

@@ -46,6 +46,33 @@ aparecer "running scripts is disabled", use `npm.cmd` no lugar de `npm`.
 Para atualizar os dados depois disso: coloque os arquivos novos em `C:\Origem`, rode `importar.bat` e clique em
 **Recarregar** no app.
 
+## Importação automática pelo Google Drive
+
+Com isto configurado, ninguém precisa rodar nada: basta colocar as planilhas numa pasta do Google Drive. O GitHub
+(workflow **Importar do Google Drive**) busca a pasta de hora em hora e envia ao banco só o que mudou. Para não
+esperar, abra a aba *Actions*, escolha o workflow e clique em **Run workflow**.
+
+1. **Conta de serviço no Google Cloud** (gratuita, uma vez só):
+   1. Em <https://console.cloud.google.com>, crie um projeto (ex.: `gestao-de-marcas`). Não é preciso ativar
+      faturamento.
+   2. Em **APIs e serviços → Biblioteca**, ative a **Google Drive API**.
+   3. Em **IAM e administrador → Contas de serviço**, crie uma conta (ex.: `importador`), sem papéis.
+   4. Na conta criada, aba **Chaves → Adicionar chave → Criar nova chave → JSON**. Um arquivo `.json` é baixado.
+      Guarde-o bem: é uma senha. **Nunca** o coloque no repositório.
+2. **Compartilhe a pasta do Drive** com o e-mail da conta de serviço (algo como
+   `importador@SEU-PROJETO.iam.gserviceaccount.com`), como **Leitor**.
+3. **Segredos no GitHub** (Settings → Secrets and variables → Actions):
+   - `DATABASE_URL`: a mesma do `.env` (Session pooler)
+   - `GOOGLE_SERVICE_ACCOUNT_JSON`: o conteúdo inteiro do arquivo `.json`
+   - `DRIVE_PASTA`: o link da pasta do Drive
+
+O registro de cada execução fica visível publicamente na aba *Actions*; o script mostra só nomes de arquivos e
+contagens. O GitHub pausa execuções agendadas em repositórios sem nenhuma atividade por 60 dias; se isso acontecer,
+basta reativar o workflow na aba *Actions*.
+
+Também dá para importar do Drive pelo computador: com `GOOGLE_SERVICE_ACCOUNT_JSON` e `DRIVE_PASTA` no `.env`,
+rode `npm run importar:drive`.
+
 ## Arquivos de origem
 
 O tipo é reconhecido pelo começo do nome:
@@ -83,7 +110,8 @@ reativados no painel sem custo. Não mude o plano no painel do Supabase sem quer
 ## Por dentro
 
 - `migrations/` — esquema do banco (SQL), aplicado por `npm run migrar`
-- `scripts/` — `migrar.mjs`, `importar.mjs` (leitura dos Excel e gravação sem duplicar) e `banco.mjs` (conexão)
+- `scripts/` — `migrar.mjs`, `importar.mjs` (leitura dos Excel e gravação sem duplicar), `fontes.mjs` (pasta local
+  ou Google Drive) e `banco.mjs` (conexão)
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `planilha.js` / `tipos.js` — leitura dos Excel, colunas, filtros e chaves de cada base
@@ -93,6 +121,7 @@ reativados no painel sem custo. Não mude o plano no painel do Supabase sem quer
 - `web/src/components/` — telas em React + Recharts
 
 A cada push no `main`, o GitHub Actions (`.github/workflows/pages.yml`) compila e publica no GitHub Pages, usando o
-segredos `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`.
+segredos `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. O workflow `importar-drive.yml` faz a importação
+automática.
 
 Desenvolvimento: com o `.env` preenchido, `npm run dev`.

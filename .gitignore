@@ -9,3 +9,6 @@ dados/
 .env
 .env.*
 !.env.example
+*.json.key
+conta-servico*.json
+*-service-account*.json

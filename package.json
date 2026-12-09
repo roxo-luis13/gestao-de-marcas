@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "migrar": "node --env-file=.env scripts/migrar.mjs",
-    "importar": "node --env-file=.env scripts/importar.mjs"
+    "importar": "node --env-file=.env scripts/importar.mjs",
+    "importar:drive": "node --env-file=.env scripts/importar.mjs --drive"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",

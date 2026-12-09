@@ -1,16 +1,17 @@
-// Importa as planilhas de uma pasta (ex.: C:\Origem) para o banco na nuvem.
+// Importa as planilhas para o banco na nuvem, de uma pasta (ex.: C:\Origem) ou do Google Drive.
 // Uso: npm run importar -- "C:\Origem"        (lê só arquivos novos ou alterados)
 //      npm run importar -- "C:\Origem" --tudo  (reimporta todos)
+//      npm run importar -- --drive             (pasta do Google Drive; veja scripts/fontes.mjs)
 // Precisa de DATABASE_URL no .env (usuário com permissão de escrita).
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { conectar, descreverConexao } from './banco.mjs';
+import { pastaLocal, googleDrive } from './fontes.mjs';
 import { TIPOS, tipoDoArquivo, todasColunas } from '../web/src/motor/tipos.js';
 import { ehExcel, lerPlanilha } from '../web/src/motor/planilha.js';
 
 const args = process.argv.slice(2);
 const forcar = args.includes('--tudo');
+const doDrive = args.includes('--drive');
 const pasta = args.find((a) => !a.startsWith('--')) ?? 'C:\\Origem';
 const LOTE = 2000; // linhas por envio
 
@@ -18,8 +19,11 @@ const ehFormatoAntigo = (nome) => /\.(xls|xlsb|csv)$/i.test(nome) && tipoDoArqui
 const agora = () => new Date().toISOString();
 const n = (v) => Number(v).toLocaleString('pt-BR');
 
-if (!fs.existsSync(pasta)) {
-  console.error(`Pasta não encontrada: ${pasta}`);
+let fonte;
+try {
+  fonte = doDrive ? googleDrive() : pastaLocal(pasta);
+} catch (e) {
+  console.error(e.message);
   process.exit(1);
 }
 
@@ -69,29 +73,30 @@ let status = 'ok';
 try {
   await db.connect();
   console.log(`Conectado em ${descreverConexao()}`);
-  console.log(`Lendo a pasta ${pasta}${forcar ? ' (reimportando tudo)' : ''}\n`);
-  idImp = (await db.query('INSERT INTO importacoes (inicio, origem, status) VALUES ($1, $2, $3) RETURNING id', [agora(), `pasta ${path.basename(pasta) || pasta}`, 'rodando'])).rows[0].id;
+  console.log(`Lendo ${doDrive ? 'a pasta do Google Drive' : `a pasta ${pasta}`}${forcar ? ' (reimportando tudo)' : ''}\n`);
+  const lista = (await fonte.listar()).sort((a, b) => a.nome.localeCompare(b.nome));
+  idImp = (await db.query('INSERT INTO importacoes (inicio, origem, status) VALUES ($1, $2, $3) RETURNING id', [agora(), fonte.descricao, 'rodando'])).rows[0].id;
 
-  const nomes = fs.readdirSync(pasta).sort((a, b) => a.localeCompare(b));
+  const nomes = lista.map((a) => a.nome);
   for (const nome of nomes.filter(ehFormatoAntigo)) {
     detalhes.push({ arquivo: nome, situacao: 'ignorado', mensagem: 'Formato antigo: abra no Excel e use "Salvar como" → .xlsx' });
     console.log(`! ${nome}: formato não suportado (salve como .xlsx)`);
   }
 
-  for (const nome of nomes.filter(ehExcel)) {
+  for (const arq of lista.filter((a) => ehExcel(a.nome))) {
+    const { nome, modificado } = arq;
     const tipo = tipoDoArquivo(nome);
     if (!tipo) continue;
-    const caminho = path.join(pasta, nome);
-    const st = fs.statSync(caminho);
-    const modificado = st.mtime.toISOString();
+    const st = { size: arq.tamanho };
     const anterior = (await db.query('SELECT hash, tamanho, modificado_em FROM arquivos WHERE nome = $1', [nome])).rows[0];
-    if (!forcar && anterior && Number(anterior.tamanho) === st.size && anterior.modificado_em === modificado) {
+    const mesmoTamanho = anterior && (anterior.tamanho == null ? st.size == null : Number(anterior.tamanho) === st.size);
+    if (!forcar && anterior && mesmoTamanho && anterior.modificado_em === modificado) {
       detalhes.push({ arquivo: nome, tipo, situacao: 'sem alteração' });
       console.log(`= ${nome}: sem alteração`);
       continue;
     }
     try {
-      const buffer = fs.readFileSync(caminho);
+      const buffer = await arq.ler();
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
       if (!forcar && anterior && anterior.hash === hash) {
         await db.query('UPDATE arquivos SET tamanho = $1, modificado_em = $2 WHERE nome = $3', [st.size, modificado, nome]);
