@@ -1,6 +1,6 @@
 // Worker: roda o banco e as consultas fora da tela, para a interface não travar.
 import { iniciarBanco, abrirBanco, liberarComandos, apagarBanco } from './db.js';
-import { meta, opcoes, resumo, linhas, linhasCsv } from './consultas.js';
+import { meta, opcoes, resumo, linhas, linhasCsv, documentosMes } from './consultas.js';
 import { gerarInsights } from './insights.js';
 import { verificar, importar } from './importacao.js';
 import { esquema, consultar } from './ia.js';
@@ -18,6 +18,7 @@ const funcoes = {
   resumo: (tipo, f) => resumo(tipo, f),
   insights: (tipo, f) => gerarInsights(tipo, f),
   linhas: (tipo, f, p) => linhas(tipo, f, p),
+  documentosMes: (tipo, f, mes, anterior) => documentosMes(tipo, f, mes, anterior),
   csv: (tipo, f) => new Blob([...linhasCsv(tipo, f)], { type: 'text/csv;charset=utf-8' }),
   importacoes: () => {
     const db = abrirBanco();

@@ -266,7 +266,7 @@ label.botao { cursor: pointer; }
 .insight.clicavel:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
 .insight .ver-lista { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--primaria); }
 .detalhe-insight {
-  width: min(1100px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--borda-forte); border-radius: var(--raio);
+  width: min(1320px, 96vw); max-height: 88vh; padding: 0; border: 1px solid var(--borda-forte); border-radius: var(--raio);
   background: var(--superficie); color: var(--texto-1); box-shadow: 0 20px 60px var(--sombra);
 }
 .detalhe-insight::backdrop { background: rgba(0, 0, 0, 0.6); }
@@ -279,5 +279,6 @@ label.botao { cursor: pointer; }
 .detalhe-acoes input { flex: 1 1 240px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: 8px; background: var(--superficie-2); }
 .detalhe-acoes .botao.primario { margin-left: auto; }
 .detalhe-tabela { overflow: auto; border: 1px solid var(--grade); border-radius: 8px; min-height: 120px; }
+.detalhe-tabela td { max-width: 230px; }
 .detalhe-tabela td.num, .detalhe-tabela th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .detalhe-tabela > .botao { margin: 10px; }

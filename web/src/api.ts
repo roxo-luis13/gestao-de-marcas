@@ -43,6 +43,8 @@ export const api = {
   resumo: (t: Tipo, f: Filtro) => chamar('resumo', [t, f]),
   insights: (t: Tipo, f: Filtro) => chamar<any[]>('insights', [t, f]),
   linhas: (t: Tipo, f: Filtro, p: { pagina: number; porPagina: number; ordem: string; direcao: string }) => chamar('linhas', [t, f, p]),
+  documentosMes: (t: Tipo, f: Filtro, mes: string, anterior: boolean) =>
+    chamar<{ mes: string; valor: number; lista: { colunas: { nome: string; tipo: any }[]; linhas: any[][]; total: number } }>('documentosMes', [t, f, mes, anterior]),
   baixarCsv: async (t: Tipo, f: Filtro) => {
     const blob = await chamar<Blob>('csv', [t, f]);
     const url = URL.createObjectURL(blob);

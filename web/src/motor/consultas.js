@@ -245,3 +245,62 @@ export function* linhasCsv(tipo, f) {
     yield cols.map((c) => fmt(r[c.col], c.tipo)).join(';') + '\r\n';
   }
 }
+
+// ---------- documentos de um mês (clique no gráfico mensal) ----------
+
+const COLUNAS_MES = {
+  propostas: [
+    ['numero', 'Proposta', 'texto'],
+    ['data', 'Emissão', 'data', 'MIN(data)'],
+    ['cliente', 'Cliente', 'texto', 'MAX(cliente)'],
+    ['vendedor', 'Vendedor', 'texto', 'MAX(vendedor)'],
+    ['situacao', 'Situação', 'texto', 'MAX(situacao)'],
+    ['linha', 'Marca', 'texto', "replace(group_concat(DISTINCT linha), ',', ', ')"],
+    ['motivo', 'Motivo', 'texto', 'MAX(motivo)'],
+  ],
+  pedidos: [
+    ['numero', 'Pedido', 'texto'],
+    ['data', 'Emissão', 'data', 'MIN(data)'],
+    ['cliente', 'Cliente', 'texto', 'MAX(cliente)'],
+    ['vendedor', 'Vendedor', 'texto', 'MAX(vendedor)'],
+    ['status', 'Status', 'texto', 'MAX(status)'],
+    ['fornecedor', 'Fornecedor', 'texto', "replace(group_concat(DISTINCT fornecedor), ',', ', ')"],
+  ],
+  notas: [
+    ['bloco', 'Bloco', 'texto'],
+    ['numero', 'NF', 'texto'],
+    ['data', 'Emissão', 'data', 'MIN(data)'],
+    ['cliente', 'Cliente', 'texto', 'MAX(cliente)'],
+    ['vendedor', 'Vendedor', 'texto', 'MAX(vendedor)'],
+    ['operacao', 'Operação', 'texto', "replace(group_concat(DISTINCT operacao), ',', ', ')"],
+    ['fornecedor', 'Fornecedor', 'texto', "replace(group_concat(DISTINCT fornecedor), ',', ', ')"],
+  ],
+};
+
+/** Documentos (um por linha) de um mês 'AAAA-MM', com os filtros da tela. anterior = mesmo mês do ano anterior. */
+export function documentosMes(tipo, f, mes, anterior = false) {
+  const db = abrirBanco();
+  const t = TIPOS[tipo];
+  const w = montarWhere(tipo, f, anterior ? { deslocarAnos: -1 } : {});
+  const mesConsulta = anterior ? `${Number(mes.slice(0, 4)) - 1}${mes.slice(4)}` : mes;
+  const cols = COLUNAS_MES[tipo];
+  const grupo = t.chaveDocumento.map((k) => `"${k}"`).join(', ');
+  const linhas = db
+    .prepare(
+      `SELECT ${cols.map(([c, , , expr]) => (expr ? `${expr} AS "${c}"` : `"${c}"`)).join(', ')},
+              COUNT(*) AS itens, SUM(total) AS valor
+       FROM ${t.tabela} ${w.sql ? `${w.sql} AND` : 'WHERE'} substr(data,1,7) = ?
+       GROUP BY ${grupo} ORDER BY valor DESC`
+    )
+    .all(...w.params, mesConsulta)
+    .map((r) => [...cols.map(([c]) => r[c]), r.itens, r.valor]);
+  return {
+    mes: mesConsulta,
+    lista: {
+      colunas: [...cols.map(([, nome, tipoCol]) => ({ nome, tipo: tipoCol })), { nome: 'Itens', tipo: 'int' }, { nome: 'Valor', tipo: 'moeda' }],
+      linhas,
+      total: linhas.length,
+    },
+    valor: linhas.reduce((s, l) => s + (l[l.length - 1] ?? 0), 0),
+  };
+}

@@ -19,11 +19,12 @@ function Dica({ active, payload, label }: any) {
       </div>
       {v != null && <div className="sutil">Variação: {v >= 0 ? '+' : ''}{pct(v)}</div>}
       <div className="sutil">{d.documentos} documentos</div>
+      <div className="sutil pequeno">Clique numa barra para ver os documentos</div>
     </div>
   );
 }
 
-export default function GraficoMensal({ dados }: { dados: any[] }) {
+export default function GraficoMensal({ dados, onMes }: { dados: any[]; onMes?: (mes: string, anterior: boolean) => void }) {
   if (!dados.length) return <p className="sutil">Sem dados no período.</p>;
   return (
     <div className="grafico" style={{ height: 300 }}>
@@ -34,8 +35,24 @@ export default function GraficoMensal({ dados }: { dados: any[] }) {
           <YAxis tickFormatter={(v) => moedaCurta(v)} tick={{ fill: 'var(--texto-2)', fontSize: 12 }} axisLine={false} tickLine={false} width={80} />
           <Tooltip content={<Dica />} cursor={{ fill: 'var(--hover)' }} />
           <Legend verticalAlign="top" align="right" height={28} iconType="square" formatter={(v) => <span style={{ color: 'var(--texto-1)' }}>{v}</span>} />
-          <Bar dataKey="valorAnterior" name="Mesmo mês do ano anterior" fill={COR_ANTERIOR} radius={[4, 4, 0, 0]} maxBarSize={28} />
-          <Bar dataKey="valor" name="Período selecionado" fill={COR_ATUAL} radius={[4, 4, 0, 0]} maxBarSize={28} />
+          <Bar
+            dataKey="valorAnterior"
+            name="Mesmo mês do ano anterior"
+            fill={COR_ANTERIOR}
+            radius={[4, 4, 0, 0]}
+            maxBarSize={28}
+            cursor={onMes ? 'pointer' : undefined}
+            onClick={(d: any) => onMes && d?.payload?.valorAnterior && onMes(d.payload.mes, true)}
+          />
+          <Bar
+            dataKey="valor"
+            name="Período selecionado"
+            fill={COR_ATUAL}
+            radius={[4, 4, 0, 0]}
+            maxBarSize={28}
+            cursor={onMes ? 'pointer' : undefined}
+            onClick={(d: any) => onMes && d?.payload?.mes && onMes(d.payload.mes, false)}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>
