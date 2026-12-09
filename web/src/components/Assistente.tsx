@@ -352,7 +352,7 @@ export default function Assistente({ versao }: { versao: number }) {
               {!exibidos.length && !emAndamento && (
                 <div className="ia-vazio">
                   <p>
-                    Pergunte o que quiser sobre suas <b>propostas</b>, <b>pedidos de venda</b> e <b>notas fiscais</b>. A IA consulta o banco de dados da empresa (somente
+                    Pergunte o que quiser sobre suas <b>propostas</b>, <b>pedidos de venda</b> e <b>notas fiscais</b>. A IA consulta o banco deste navegador (somente
                     leitura), mostra as consultas que fez e lembra do que já foi conversado.
                   </p>
                   <div className="ia-sugestoes">

@@ -1,19 +1,14 @@
-import { useState } from 'react';
-import InsightDetalhe from './InsightDetalhe';
-import { numero } from '../formato';
-
 const NIVEIS: Record<string, { icone: string; rotulo: string }> = {
   positivo: { icone: '▲', rotulo: 'Positivo' },
   alerta: { icone: '!', rotulo: 'Atenção' },
   info: { icone: 'i', rotulo: 'Info' },
 };
 
-export default function Insights({ itens, contexto = [] }: { itens: any[] | null; contexto?: string[] }) {
-  const [aberto, setAberto] = useState<any>(null);
+export default function Insights({ itens }: { itens: any[] | null }) {
   return (
     <section className="cartao insights">
       <h3>Insights</h3>
-      <p className="sutil pequeno">Calculados automaticamente com os filtros acima. Clique num insight para ver a lista completa e baixar em Excel.</p>
+      <p className="sutil pequeno">Calculados automaticamente com os filtros acima.</p>
       {!itens ? (
         <p className="sutil">Calculando…</p>
       ) : !itens.length ? (
@@ -21,19 +16,7 @@ export default function Insights({ itens, contexto = [] }: { itens: any[] | null
       ) : (
         <div className="grade-insights">
           {itens.map((i, k) => (
-            <article
-              key={k}
-              className={`insight ${i.nivel}${i.lista ? ' clicavel' : ''}`}
-              {...(i.lista
-                ? {
-                    role: 'button',
-                    tabIndex: 0,
-                    title: 'Ver lista completa',
-                    onClick: () => setAberto(i),
-                    onKeyDown: (e: React.KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setAberto(i)),
-                  }
-                : {})}
-            >
+            <article key={k} className={`insight ${i.nivel}`}>
               <header>
                 <span className="selo" aria-hidden>
                   {NIVEIS[i.nivel]?.icone}
@@ -55,16 +38,10 @@ export default function Insights({ itens, contexto = [] }: { itens: any[] | null
                   ))}
                 </ul>
               )}
-              {i.lista && (
-                <div className="ver-lista">
-                  Ver lista completa ({numero(i.lista.total ?? i.lista.linhas.length)}) →
-                </div>
-              )}
             </article>
           ))}
         </div>
       )}
-      {aberto && <InsightDetalhe insight={aberto} contexto={contexto} onFechar={() => setAberto(null)} />}
     </section>
   );
 }
