@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, Tipo } from './api';
 import Painel from './components/Painel';
 import Importacoes from './components/Importacoes';
-import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
-import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
+import SemDados from './components/SemDados';
+import { dataHora } from './formato';
 
 type Aba = Tipo | 'importacoes' | 'ia';
 
@@ -16,86 +16,34 @@ const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'importacoes', rotulo: 'Importações' },
 ];
 
+type Estado = Awaited<ReturnType<typeof api.pronto>>;
+
 export default function App() {
   const [aba, setAba] = useState<Aba>(() => (localStorage.getItem('gm.aba') as Aba) || 'propostas');
-  const [versao, setVersao] = useState(0); // muda após importar → recarrega as telas
-  const [contagem, setContagem] = useState<{ propostas: number; pedidos: number; notas: number } | null>(null);
-  const [pasta, setPasta] = useState<EstadoPasta>(null);
-  const [progresso, setProgresso] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<{ texto: string; erro?: boolean } | null>(null);
-  const inicializado = useRef(false);
+  const [versao, setVersao] = useState(0); // muda ao clicar em Recarregar → as telas buscam de novo
+  const [estado, setEstado] = useState<Estado | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
 
   useEffect(() => localStorage.setItem('gm.aba', aba), [aba]);
 
-  async function recarregarContagem() {
-    setContagem(await api.pronto());
-  }
-
-  async function atualizar(pedirPermissao: boolean, origem: string, forcar = false) {
-    setProgresso('Verificando a pasta…');
-    setAviso(null);
+  async function carregar() {
+    setCarregando(true);
+    setErro(null);
     try {
-      const r: any = await atualizarDaPasta({ pedirPermissao, origem, forcar, progresso: setProgresso });
-      setPasta(await estadoPasta());
-      if (r.precisaPermissao) return;
-      if (r.houveMudanca || r.status !== 'ok') {
-        setAviso({ texto: r.resumo, erro: r.status !== 'ok' });
-        await recarregarContagem();
-        setVersao((v) => v + 1);
-      } else if (pedirPermissao) {
-        setAviso({ texto: 'Dados já estão em dia. Nenhuma alteração na pasta.' });
-      }
+      setEstado(await api.pronto());
     } catch (e: any) {
-      if (e?.name !== 'AbortError') setAviso({ texto: e.message, erro: true });
+      setErro(e.message);
     } finally {
-      setProgresso(null);
+      setCarregando(false);
     }
   }
 
-  async function conectar() {
-    try {
-      setPasta(await conectarPasta());
-      await atualizar(true, 'pasta conectada');
-    } catch (e: any) {
-      if (e?.name !== 'AbortError') setAviso({ texto: e.message, erro: true });
-    }
-  }
-
-  async function escolherArquivos(files: FileList | null) {
-    if (!files?.length) return;
-    setProgresso('Lendo arquivos…');
-    try {
-      const r: any = await importarArquivosEscolhidos(files, setProgresso);
-      setAviso({ texto: r.resumo, erro: r.status !== 'ok' });
-      await recarregarContagem();
-      setVersao((v) => v + 1);
-    } catch (e: any) {
-      setAviso({ texto: e.message, erro: true });
-    } finally {
-      setProgresso(null);
-    }
-  }
-
-  // Ao abrir: carrega o banco do navegador e, se a pasta já estiver autorizada, atualiza sozinho
   useEffect(() => {
-    if (inicializado.current) return;
-    inicializado.current = true;
-    (async () => {
-      setProgresso('Carregando dados salvos…');
-      try {
-        await recarregarContagem();
-        const p = pastaSuportada ? await estadoPasta() : null;
-        setPasta(p);
-        setProgresso(null);
-        if (p?.permissao === 'granted') await atualizar(false, 'ao abrir o app');
-      } catch (e: any) {
-        setAviso({ texto: `Erro ao carregar: ${e.message}`, erro: true });
-        setProgresso(null);
-      }
-    })();
+    carregar();
   }, []);
 
-  const semDados = contagem && contagem.propostas + contagem.pedidos + contagem.notas === 0;
+  const semDados = estado && estado.configurado && estado.propostas + estado.pedidos + estado.notas === 0;
 
   return (
     <div className="app">
@@ -114,67 +62,51 @@ export default function App() {
           ))}
         </nav>
         <div className="acoes-topo">
-          {progresso ? (
+          {carregando ? (
             <span className="progresso" role="status">
-              <span className="giro" aria-hidden /> {progresso}
+              <span className="giro" aria-hidden /> Conectando ao banco…
             </span>
-          ) : pasta ? (
-            <>
-              <span className="sutil">Pasta: {pasta.nome}</span>
-              <button className="botao primario" onClick={() => atualizar(true, 'botão Atualizar')}>
-                Atualizar dados
-              </button>
-            </>
-          ) : pastaSuportada ? (
-            <button className="botao primario" onClick={conectar}>
-              Conectar pasta de origem
-            </button>
-          ) : (
-            <label className="botao primario">
-              Escolher arquivos…
-              <input type="file" multiple accept=".xlsx,.xlsm" hidden onChange={(e) => escolherArquivos(e.target.files)} />
-            </label>
-          )}
+          ) : estado?.atualizado ? (
+            <span className="sutil">Dados atualizados em {dataHora(estado.atualizado)}</span>
+          ) : null}
+          <button
+            className="botao"
+            disabled={carregando}
+            title="Busca de novo os dados na nuvem"
+            onClick={async () => {
+              await carregar();
+              setVersao((v) => v + 1);
+            }}
+          >
+            Recarregar
+          </button>
         </div>
       </header>
 
-      {pasta && pasta.permissao !== 'granted' && !progresso && (
-        <div className="faixa info" role="status">
-          O navegador pede sua confirmação para ler a pasta <b>{pasta.nome}</b>.
-          <button className="botao primario" onClick={() => atualizar(true, 'ao abrir o app')}>
-            Permitir e atualizar
-          </button>
-          <span className="sutil pequeno">Dica: escolha “Permitir em todas as visitas” para atualizar sozinho ao abrir.</span>
-        </div>
-      )}
-
-      {aviso && (
-        <div className={`faixa ${aviso.erro ? 'erro' : 'ok'}`} role="status">
-          {aviso.texto}
-          <button className="fechar" onClick={() => setAviso(null)} aria-label="Fechar">
-            ×
+      {erro && (
+        <div className="faixa erro" role="status">
+          {erro}
+          <button className="botao" onClick={carregar}>
+            Tentar de novo
           </button>
         </div>
       )}
 
       <main>
-        {!contagem ? (
-          <div className="vazio">Carregando…</div>
-        ) : semDados && aba !== 'importacoes' ? (
-          <BoasVindas pasta={pasta} ocupado={!!progresso} onConectar={conectar} onArquivos={escolherArquivos} />
+        {!estado ? (
+          erro ? null : <div className="vazio">Conectando ao banco de dados na nuvem…</div>
+        ) : !estado.configurado ? (
+          <section className="cartao boas-vindas">
+            <h2>Banco de dados não configurado</h2>
+            <p>
+              Este site foi publicado sem a conexão com o banco. Cadastre os segredos <code>SUPABASE_URL</code> e <code>SUPABASE_PUBLISHABLE_KEY</code> no GitHub (Settings →
+              Secrets and variables → Actions) e publique de novo.
+            </p>
+          </section>
         ) : aba === 'importacoes' ? (
-          <Importacoes
-            versao={versao}
-            pasta={pasta}
-            ocupado={!!progresso}
-            onConectar={conectar}
-            onArquivos={escolherArquivos}
-            onReimportar={() => atualizar(true, 'reimportação completa', true)}
-            onApagado={async () => {
-              await recarregarContagem();
-              setVersao((v) => v + 1);
-            }}
-          />
+          <Importacoes versao={versao} />
+        ) : semDados ? (
+          <SemDados />
         ) : aba === 'ia' ? (
           <Assistente versao={versao} />
         ) : (

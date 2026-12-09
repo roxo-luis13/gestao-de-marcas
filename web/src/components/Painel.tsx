@@ -6,7 +6,7 @@ import Insights from './Insights';
 import GraficoMensal from './GraficoMensal';
 import Ranking from './Ranking';
 import Tabela from './Tabela';
-import { moedaCurta, numero, pct } from '../formato';
+import { moedaCurta, numero, pct, dataBR } from '../formato';
 
 const varia = (a?: number, b?: number) => (a != null && b ? a / b - 1 : null);
 const taxa = (x: any) => (x && x.ganho + x.perdido ? x.ganho / (x.ganho + x.perdido) : null);
@@ -120,7 +120,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
     return (
       <div className="vazio">
         <h2>{meta.titulo}</h2>
-        <p>Ainda não há dados desta base. Confira se há arquivos com esse nome na pasta de origem e clique em <b>Atualizar dados</b>.</p>
+        <p>Ainda não há dados desta base no banco. Importe os arquivos com esse nome (veja a aba <b>Importações</b>) e clique em <b>Recarregar</b>.</p>
       </div>
     );
   }
@@ -138,7 +138,17 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
       {resumo && (
         <>
           <Kpis itens={kpisDe(tipo, resumo)} />
-          <Insights itens={insights} />
+          <Insights
+            itens={insights}
+            contexto={[
+              meta.titulo,
+              filtro.de || filtro.ate ? `Período: ${dataBR(filtro.de)} a ${dataBR(filtro.ate)}` : 'Período: tudo',
+              ...Object.entries(filtro.campos ?? {})
+                .filter(([, v]) => v?.length)
+                .map(([k, v]) => `${meta.filtros?.find((x: any) => x.campo === k)?.rotulo ?? k}: ${v.map((x) => x || '(vazio)').join(', ')}`),
+              ...(filtro.busca ? [`Busca: ${filtro.busca}`] : []),
+            ]}
+          />
           <section className="cartao">
             <h3>Valor por mês</h3>
             <GraficoMensal dados={resumo.mensal} />

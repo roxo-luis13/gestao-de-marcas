@@ -1,21 +1,10 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { dataHora, numero } from '../formato';
-import { EstadoPasta, esquecerPasta, pastaSuportada } from '../pasta';
 
 const TIPO_NOME: Record<string, string> = { propostas: 'Propostas', pedidos: 'Pedidos', notas: 'Notas fiscais' };
 
-interface Props {
-  versao: number;
-  pasta: EstadoPasta;
-  ocupado: boolean;
-  onConectar: () => void;
-  onArquivos: (f: FileList | null) => void;
-  onReimportar: () => void;
-  onApagado: () => void;
-}
-
-export default function Importacoes({ versao, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
+export default function Importacoes({ versao }: { versao: number }) {
   const [d, setD] = useState<any>(null);
   const [aberta, setAberta] = useState<number | null>(null);
 
@@ -28,52 +17,29 @@ export default function Importacoes({ versao, pasta, ocupado, onConectar, onArqu
   return (
     <div className="painel">
       <section className="cartao">
-        <h3>Como funciona</h3>
-        <p>
-          {pasta ? (
-            <>
-              Pasta conectada: <code>{pasta.nome}</code>.{' '}
-            </>
-          ) : (
-            'Nenhuma pasta conectada. '
-          )}
-          Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só
-          arquivos novos ou alterados são lidos. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
-          duplicado.
+        <h3>Como atualizar os dados</h3>
+        <p>Os dados ficam num banco de dados na nuvem e todos que abrem o link veem a mesma versão.</p>
+        <ol>
+          <li>
+            Coloque as planilhas na <b>pasta do Google Drive</b> da empresa. Os nomes que começam com <code>geral.prop</code>, <code>geral.pv</code> e{' '}
+            <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais.
+          </li>
+          <li>
+            A importação roda sozinha <b>de hora em hora</b>. Para não esperar, abra a aba <i>Actions</i> do repositório no GitHub, escolha{' '}
+            <b>Importar do Google Drive</b> e clique em <b>Run workflow</b>.
+          </li>
+          <li>
+            Depois, clique em <b>Recarregar</b> aqui no app.
+          </li>
+        </ol>
+        <p className="sutil pequeno">
+          Também dá para importar de uma pasta do computador: <code>importar.bat</code> (lê <code>C:\Origem</code>) ou{' '}
+          <code>npm run importar -- "C:\Origem"</code>.
         </p>
-        <p>
-          Toda vez que você abre o app, ele confere a pasta e importa o que mudou. Os dados ficam guardados <b>só neste navegador, neste computador</b>. Se
-          você limpar os dados de navegação, basta conectar a pasta de novo para reconstruir tudo.
+        <p className="sutil pequeno">
+          Só arquivos novos ou alterados são enviados. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
+          duplicado. Este site só lê o banco; ele não consegue alterar nada.
         </p>
-        <div className="botoes">
-          {pastaSuportada && (
-            <button className="botao" onClick={onConectar} disabled={ocupado}>
-              {pasta ? 'Trocar pasta' : 'Conectar pasta de origem'}
-            </button>
-          )}
-          <label className={`botao ${ocupado ? 'desabilitado' : ''}`}>
-            Escolher arquivos manualmente…
-            <input type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden disabled={ocupado} onChange={(e) => onArquivos(e.target.files)} />
-          </label>
-          {pasta && (
-            <button className="botao" onClick={onReimportar} disabled={ocupado} title="Lê todos os arquivos de novo, mesmo sem alteração">
-              Reimportar tudo
-            </button>
-          )}
-          <button
-            className="botao perigo"
-            disabled={ocupado}
-            onClick={async () => {
-              if (!confirm('Apagar todos os dados guardados neste navegador? (as planilhas na pasta não são afetadas)')) return;
-              await api.apagar();
-              await esquecerPasta();
-              location.reload();
-              onApagado();
-            }}
-          >
-            Apagar dados do navegador
-          </button>
-        </div>
       </section>
 
       <section className="cartao">
