@@ -6,7 +6,7 @@ import Insights from './Insights';
 import GraficoMensal from './GraficoMensal';
 import Ranking from './Ranking';
 import Tabela from './Tabela';
-import { moedaCurta, numero, pct } from '../formato';
+import { moedaCurta, numero, pct, dataBR } from '../formato';
 
 const varia = (a?: number, b?: number) => (a != null && b ? a / b - 1 : null);
 const taxa = (x: any) => (x && x.ganho + x.perdido ? x.ganho / (x.ganho + x.perdido) : null);
@@ -138,7 +138,17 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
       {resumo && (
         <>
           <Kpis itens={kpisDe(tipo, resumo)} />
-          <Insights itens={insights} />
+          <Insights
+            itens={insights}
+            contexto={[
+              meta.titulo,
+              filtro.de || filtro.ate ? `Período: ${dataBR(filtro.de)} a ${dataBR(filtro.ate)}` : 'Período: tudo',
+              ...Object.entries(filtro.campos ?? {})
+                .filter(([, v]) => v?.length)
+                .map(([k, v]) => `${meta.filtros?.find((x: any) => x.campo === k)?.rotulo ?? k}: ${v.map((x) => x || '(vazio)').join(', ')}`),
+              ...(filtro.busca ? [`Busca: ${filtro.busca}`] : []),
+            ]}
+          />
           <section className="cartao">
             <h3>Valor por mês</h3>
             <GraficoMensal dados={resumo.mensal} />

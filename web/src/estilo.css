@@ -259,3 +259,25 @@ label.botao { cursor: pointer; }
   .ia-lateral { max-height: 220px; }
   .ia-mensagens { min-height: 50vh; }
 }
+
+/* ---------- insight clicável e lista completa ---------- */
+.insight.clicavel { cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+.insight.clicavel:hover { background: var(--hover); }
+.insight.clicavel:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+.insight .ver-lista { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--primaria); }
+.detalhe-insight {
+  width: min(1100px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--borda-forte); border-radius: var(--raio);
+  background: var(--superficie); color: var(--texto-1); box-shadow: 0 20px 60px var(--sombra);
+}
+.detalhe-insight::backdrop { background: rgba(0, 0, 0, 0.6); }
+.detalhe-conteudo { display: flex; flex-direction: column; max-height: 88vh; padding: 18px 20px; gap: 12px; box-sizing: border-box; }
+.detalhe-cabecalho { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.detalhe-cabecalho h3 { margin: 0 0 4px; }
+.detalhe-cabecalho p { margin: 0; line-height: 1.45; }
+.detalhe-cabecalho .fechar { font-size: 18px; color: var(--texto-2); }
+.detalhe-acoes { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.detalhe-acoes input { flex: 1 1 240px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: 8px; background: var(--superficie-2); }
+.detalhe-acoes .botao.primario { margin-left: auto; }
+.detalhe-tabela { overflow: auto; border: 1px solid var(--grade); border-radius: 8px; min-height: 120px; }
+.detalhe-tabela td.num, .detalhe-tabela th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.detalhe-tabela > .botao { margin: 10px; }

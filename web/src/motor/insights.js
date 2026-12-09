@@ -1,5 +1,7 @@
 // Insights calculados automaticamente a partir dos filtros da tela.
-// Cada insight: { nivel: 'positivo' | 'alerta' | 'info', titulo, texto, itens?: [{ rotulo, valor, detalhe? }] }
+// Cada insight: { nivel: 'positivo' | 'alerta' | 'info', titulo, texto, itens?: [{ rotulo, valor, detalhe? }], lista? }
+// "itens" são os poucos destaques do card; "lista" é a relação completa (aberta ao clicar e exportável para Excel):
+//   { colunas: [{ nome, tipo: 'texto' | 'moeda' | 'pct' | 'pp' | 'data' | 'int' }], linhas: [[...]], total }
 
 import { abrirBanco } from './db.js';
 import { TIPOS } from './tipos.js';
@@ -19,6 +21,10 @@ const sinal = (v, casas = 1) => `${v >= 0 ? '+' : ''}${pct(v, casas)}`;
 const pp = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} p.p.`;
 const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const n = (v) => Number(v ?? 0).toLocaleString('pt-BR');
+
+const LIMITE_LISTA = 5000;
+const lista = (colunas, linhas) => (linhas.length ? { colunas: colunas.map(([nome, tipo]) => ({ nome, tipo })), linhas: linhas.slice(0, LIMITE_LISTA), total: linhas.length } : undefined);
+const diasEntre = (de, ate) => (de && ate ? Math.round((Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86400000) : null);
 
 function somarDias(iso, dias) {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -63,7 +69,8 @@ function variacaoPeriodo(tipo, r) {
 }
 
 function concentracao(tipo, w) {
-  const vals = [...porCampo(tipo, w, 'cliente').values()].filter((v) => v > 0).sort((a, b) => b - a);
+  const pares = [...porCampo(tipo, w, 'cliente').entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const vals = pares.map(([, v]) => v);
   const total = vals.reduce((s, v) => s + v, 0);
   if (vals.length < 5 || !total) return null;
   const top10 = vals.slice(0, 10).reduce((s, v) => s + v, 0) / total;
@@ -75,6 +82,17 @@ function concentracao(tipo, w) {
     titulo: `Os 10 maiores clientes são ${pct(top10, 0)} do valor`,
     texto: `${n(k)} de ${n(vals.length)} clientes (${pct(k / vals.length, 0)}) respondem por 80% do valor no período (curva A).` +
       (top10 > 0.5 ? ' A carteira está concentrada: perder um grande cliente teria impacto alto.' : ''),
+    lista: lista(
+      [['Cliente', 'texto'], ['Valor', 'moeda'], ['Participação', 'pct'], ['Acumulado', 'pct'], ['Curva', 'texto']],
+      (() => {
+        let ac = 0;
+        return pares.map(([c, v]) => {
+          const antes = ac / total;
+          ac += v;
+          return [c, v, v / total, ac / total, antes < 0.8 ? 'A' : antes < 0.95 ? 'B' : 'C'];
+        });
+      })()
+    ),
   };
 }
 
@@ -83,12 +101,16 @@ function variacaoClientes(tipo, w, wAnt) {
   const ant = porCampo(tipo, wAnt, 'cliente');
   const nomes = new Set([...atual.keys(), ...ant.keys()]);
   const deltas = [...nomes].map((c) => ({ c, a: atual.get(c) ?? 0, b: ant.get(c) ?? 0 })).map((x) => ({ ...x, d: x.a - x.b }));
-  const sobe = deltas.filter((x) => x.d > 0 && x.b > 0).sort((a, b) => b.d - a.d).slice(0, 5);
-  const desce = deltas.filter((x) => x.d < 0 && x.a > 0).sort((a, b) => a.d - b.d).slice(0, 5);
+  const sobeTodos = deltas.filter((x) => x.d > 0 && x.b > 0).sort((a, b) => b.d - a.d);
+  const desceTodos = deltas.filter((x) => x.d < 0 && x.a > 0).sort((a, b) => a.d - b.d);
+  const sobe = sobeTodos.slice(0, 5);
+  const desce = desceTodos.slice(0, 5);
+  const colsVar = [['Cliente', 'texto'], ['Mesmo período ano anterior', 'moeda'], ['Período atual', 'moeda'], ['Diferença', 'moeda'], ['Variação', 'pct']];
+  const linhaVar = (x) => [x.c, x.b, x.a, x.d, x.b ? x.a / x.b - 1 : null];
   const fmt = (x) => ({ rotulo: x.c, valor: `${x.d > 0 ? '+' : ''}${R$(x.d)}`, detalhe: `${R$(x.b)} → ${R$(x.a)}` });
   const out = [];
-  if (sobe.length) out.push({ nivel: 'positivo', titulo: 'Clientes que mais cresceram', texto: 'Diferença contra o mesmo período do ano anterior (sem contar clientes novos).', itens: sobe.map(fmt) });
-  if (desce.length) out.push({ nivel: 'alerta', titulo: 'Clientes que mais caíram (e ainda compram)', texto: 'Diferença contra o mesmo período do ano anterior.', itens: desce.map(fmt) });
+  if (sobe.length) out.push({ nivel: 'positivo', titulo: 'Clientes que mais cresceram', texto: 'Diferença contra o mesmo período do ano anterior (sem contar clientes novos).', itens: sobe.map(fmt), lista: lista(colsVar, sobeTodos.map(linhaVar)) });
+  if (desce.length) out.push({ nivel: 'alerta', titulo: 'Clientes que mais caíram (e ainda compram)', texto: 'Diferença contra o mesmo período do ano anterior.', itens: desce.map(fmt), lista: lista(colsVar, desceTodos.map(linhaVar)) });
 
   const sumiram = deltas.filter((x) => x.a <= 0 && x.b > 0).sort((a, b) => b.b - a.b);
   if (sumiram.length) {
@@ -97,6 +119,7 @@ function variacaoClientes(tipo, w, wAnt) {
       titulo: `${n(sumiram.length)} clientes do ano anterior sem movimento neste período`,
       texto: `Eles somaram ${R$(sumiram.reduce((s, x) => s + x.b, 0))} no mesmo período do ano anterior e nada agora. Maiores:`,
       itens: sumiram.slice(0, 5).map((x) => ({ rotulo: x.c, valor: R$(x.b), detalhe: 'no ano anterior' })),
+      lista: lista([['Cliente', 'texto'], ['Valor no mesmo período do ano anterior', 'moeda']], sumiram.map((x) => [x.c, x.b])),
     });
   }
   return out;
@@ -112,16 +135,17 @@ function novosClientes(tipo, f) {
     .prepare(`SELECT cliente, MIN(data) AS primeira FROM ${t.tabela} ${wTudo.sql} GROUP BY cliente HAVING MIN(data) >= ?`)
     .all(...wTudo.params, f.de);
   if (!primeiras.length) return null;
-  const novos = new Set(primeiras.map((p) => p.cliente));
+  const primeira = new Map(primeiras.map((p) => [p.cliente, p.primeira]));
   const valores = porCampo(tipo, wPer, 'cliente');
-  const lista = [...novos].map((c) => ({ c, v: valores.get(c) ?? 0 })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
-  if (!lista.length) return null;
+  const novos = [...primeira.keys()].map((c) => ({ c, v: valores.get(c) ?? 0 })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+  if (!novos.length) return null;
   const minData = db.prepare(`SELECT MIN(data) AS m FROM ${t.tabela}`).get().m;
   return {
     nivel: 'positivo',
-    titulo: `${n(lista.length)} clientes novos no período`,
-    texto: `Primeiro ${tipo === 'notas' ? 'faturamento' : 'pedido'} desde ${dataBR(minData)} (início da base), somando ${R$(lista.reduce((s, x) => s + x.v, 0))}. Maiores:`,
-    itens: lista.slice(0, 5).map((x) => ({ rotulo: x.c, valor: R$(x.v) })),
+    titulo: `${n(novos.length)} clientes novos no período`,
+    texto: `Primeiro ${tipo === 'notas' ? 'faturamento' : 'pedido'} desde ${dataBR(minData)} (início da base), somando ${R$(novos.reduce((s, x) => s + x.v, 0))}. Maiores:`,
+    itens: novos.slice(0, 5).map((x) => ({ rotulo: x.c, valor: R$(x.v) })),
+    lista: lista([['Cliente', 'texto'], [tipo === 'notas' ? 'Primeiro faturamento' : 'Primeiro pedido', 'data'], ['Valor no período', 'moeda']], novos.map((x) => [x.c, primeira.get(x.c), x.v])),
   };
 }
 
@@ -142,11 +166,11 @@ function mixFornecedor(tipo, w, wAnt) {
   const ta = [...a.values()].reduce((s, v) => s + v, 0);
   const tb = [...b.values()].reduce((s, v) => s + v, 0);
   if (!ta) return null;
-  const lista = [...new Set([...a.keys(), ...b.keys()])]
-    .map((k) => ({ k, sa: (a.get(k) ?? 0) / ta, sb: tb ? (b.get(k) ?? 0) / tb : 0, va: a.get(k) ?? 0 }))
+  const forn = [...new Set([...a.keys(), ...b.keys()])]
+    .map((k) => ({ k, sa: (a.get(k) ?? 0) / ta, sb: tb ? (b.get(k) ?? 0) / tb : 0, va: a.get(k) ?? 0, vb: b.get(k) ?? 0 }))
     .sort((x, y) => y.sa - x.sa);
-  const lider = lista[0];
-  const itens = lista.slice(0, 6).map((x) => ({
+  const lider = forn[0];
+  const itens = forn.slice(0, 6).map((x) => ({
     rotulo: x.k,
     valor: pct(x.sa),
     detalhe: tb ? `${pp(x.sa - x.sb)} vs. ano anterior` : R$(x.va),
@@ -156,6 +180,10 @@ function mixFornecedor(tipo, w, wAnt) {
     titulo: `${lider.k} representa ${pct(lider.sa, 0)} do valor`,
     texto: lider.sa > 0.6 ? 'Dependência alta de um único fornecedor. Participação por fornecedor:' : 'Participação por fornecedor:',
     itens,
+    lista: lista(
+      [['Fornecedor', 'texto'], ['Valor no período', 'moeda'], ['Participação', 'pct'], ['Valor ano anterior', 'moeda'], ['Participação ano anterior', 'pct'], ['Variação (p.p.)', 'pp']],
+      forn.map((x) => [x.k, x.va, x.sa, x.vb, tb ? x.sb : null, tb ? (x.sa - x.sb) * 100 : null])
+    ),
   };
 }
 
@@ -186,6 +214,10 @@ function clientesInativos(tipo, f) {
     titulo: `${n(rows.length)} clientes sem ${tipo === 'notas' ? 'faturamento' : 'pedido'} há mais de 90 dias`,
     texto: `Compraram nos 12 meses até ${dataBR(ref)}, mas nada desde ${dataBR(limite)}. Juntos somaram ${R$(rows.reduce((s, r) => s + (r.valor12m ?? 0), 0))} nos 12 meses antes da última compra. Prioridade para contato:`,
     itens: rows.slice(0, 6).map((r) => ({ rotulo: r.cliente, valor: R$(r.valor12m), detalhe: `última em ${dataBR(r.ultima)}` })),
+    lista: lista(
+      [['Cliente', 'texto'], ['Última compra', 'data'], ['Dias sem comprar', 'int'], ['Valor nos 12 meses anteriores', 'moeda']],
+      rows.map((r) => [r.cliente, r.ultima, diasEntre(r.ultima, ref), r.valor12m])
+    ),
   };
 }
 
@@ -201,13 +233,17 @@ function pedidosEmAberto(f) {
     .prepare(`SELECT COUNT(DISTINCT numero) AS docs, SUM(total) AS valor FROM pedidos ${w.sql} ${w.sql ? 'AND' : 'WHERE'} data < ?`)
     .get(...w.params, somarDias(ref, -60));
   const maiores = db
-    .prepare(`SELECT numero, cliente, data, SUM(total) AS valor FROM pedidos ${w.sql} GROUP BY numero, cliente, data ORDER BY valor DESC LIMIT 5`)
+    .prepare(`SELECT numero, cliente, vendedor, data, SUM(total) AS valor FROM pedidos ${w.sql} GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC LIMIT ${LIMITE_LISTA}`)
     .all(...w.params);
   return {
     nivel: velhos.docs ? 'alerta' : 'info',
     titulo: `${n(r.docs)} pedidos em aberto: ${R$(r.valor)}`,
     texto: `Pedidos com status Aberto emitidos no período. ${velhos.docs ? `${n(velhos.docs)} deles (${R$(velhos.valor)}) foram emitidos há mais de 60 dias. ` : ''}O mais antigo é de ${dataBR(r.antigo)}. Maiores:`,
-    itens: maiores.map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: dataBR(m.data) })),
+    itens: maiores.slice(0, 5).map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: dataBR(m.data) })),
+    lista: lista(
+      [['Pedido', 'texto'], ['Cliente', 'texto'], ['Vendedor', 'texto'], ['Emissão', 'data'], ['Dias em aberto', 'int'], ['Valor', 'moeda']],
+      maiores.map((m) => [m.numero, m.cliente, m.vendedor, m.data, diasEntre(m.data, ref), m.valor])
+    ),
   };
 }
 
@@ -227,18 +263,26 @@ function conversao(r) {
   };
 }
 
-function motivosPerda(rk) {
+function motivosPerda(rk, f) {
   const itens = rk.motivo?.itens ?? [];
   const total = rk.motivo?.total ?? 0;
   if (!total) return null;
   const semMotivo = itens.find((i) => i.nome === '(vazio)');
   const principais = itens.filter((i) => i.nome !== '(vazio)' && !i.outros).slice(0, 5);
   const share = semMotivo ? semMotivo.valor / total : 0;
+  const wPerd = montarWhere('propostas', { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
+  const todos = abrirBanco()
+    .prepare(
+      `SELECT COALESCE(motivo, '(vazio)') AS motivo, SUM(total) AS valor, COUNT(DISTINCT numero) AS docs
+       FROM propostas ${wPerd.sql} GROUP BY 1 ORDER BY valor DESC`
+    )
+    .all(...wPerd.params);
   return {
     nivel: share > 0.3 ? 'alerta' : 'info',
     titulo: principais.length ? `Principal motivo de perda: ${principais[0].nome}` : 'Perdas sem motivo informado',
     texto: `${R$(total)} em propostas perdidas no período.` + (share > 0.05 ? ` ${pct(share, 0)} desse valor está sem motivo registrado.` : ''),
     itens: principais.map((i) => ({ rotulo: i.nome, valor: pct(i.valor / total, 0), detalhe: R$(i.valor) })),
+    lista: lista([['Motivo', 'texto'], ['Propostas', 'int'], ['Valor perdido', 'moeda'], ['Participação', 'pct']], todos.map((m) => [m.motivo, m.docs, m.valor, total ? (m.valor ?? 0) / total : null])),
   };
 }
 
@@ -255,20 +299,24 @@ function propostasParadas(f) {
   const maiores = db
     .prepare(
       `SELECT numero, cliente, vendedor, data, SUM(total) AS valor FROM propostas ${e} data < ?
-       GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC LIMIT 6`
+       GROUP BY numero, cliente, vendedor, data ORDER BY valor DESC LIMIT ${LIMITE_LISTA}`
     )
     .all(...w.params, corte);
   return {
     nivel: 'alerta',
     titulo: `${n(r.docs)} propostas "Aguardando" há mais de 30 dias`,
     texto: `Emitidas no período e antes de ${dataBR(corte)}, somam ${R$(r.valor)}. Vale cobrar retorno ou dar baixa. Maiores:`,
-    itens: maiores.map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: `${m.vendedor ?? '—'} · ${dataBR(m.data)}` })),
+    itens: maiores.slice(0, 6).map((m) => ({ rotulo: `${m.numero} · ${m.cliente}`, valor: R$(m.valor), detalhe: `${m.vendedor ?? '—'} · ${dataBR(m.data)}` })),
+    lista: lista(
+      [['Proposta', 'texto'], ['Cliente', 'texto'], ['Vendedor', 'texto'], ['Emissão', 'data'], ['Dias aguardando', 'int'], ['Valor', 'moeda']],
+      maiores.map((m) => [m.numero, m.cliente, m.vendedor, m.data, diasEntre(m.data, ref), m.valor])
+    ),
   };
 }
 
 function conversaoPor(campo, rotulo, w) {
   const db = abrirBanco();
-  const rows = db
+  const brutas = db
     .prepare(
       `SELECT COALESCE("${campo}", '(vazio)') AS k,
         SUM(CASE WHEN situacao IN (${SITUACAO_GANHA.map((s) => `'${s}'`).join(',')}) THEN total ELSE 0 END) AS g,
@@ -277,9 +325,10 @@ function conversaoPor(campo, rotulo, w) {
        FROM propostas ${w.sql} GROUP BY 1`
     )
     .all(...w.params)
-    .filter((r) => r.d >= 20 && r.g + r.p > 0)
+    .filter((r) => r.g + r.p > 0)
     .map((r) => ({ ...r, t: r.g / (r.g + r.p) }))
     .sort((a, b) => b.t - a.t);
+  const rows = brutas.filter((r) => r.d >= 20);
   if (rows.length < 3) return null;
   const fmt = (r) => ({ rotulo: r.k, valor: pct(r.t, 0), detalhe: `${n(r.d)} decididas · ${R$(r.g)} ganhos` });
   return {
@@ -287,6 +336,10 @@ function conversaoPor(campo, rotulo, w) {
     titulo: `Conversão por ${rotulo}`,
     texto: `Em valor, considerando só quem teve 20 ou mais propostas decididas no período. Melhores e piores:`,
     itens: [...rows.slice(0, 3).map(fmt), ...rows.slice(-3).reverse().filter((r) => !rows.slice(0, 3).includes(r)).map(fmt)],
+    lista: lista(
+      [[rotulo[0].toUpperCase() + rotulo.slice(1), 'texto'], ['Conversão (valor)', 'pct'], ['Propostas decididas', 'int'], ['Valor ganho', 'moeda'], ['Valor perdido', 'moeda']],
+      brutas.map((r) => [r.k, r.t, r.d, r.g, r.p])
+    ),
   };
 }
 
@@ -296,14 +349,14 @@ export function gerarInsights(tipo, f = {}) {
   const r = resumo(tipo, f);
   const w = montarWhere(tipo, f);
   const wAnt = montarWhere(tipo, f, { deslocarAnos: -1 });
-  const lista = [];
-  const add = (x) => (Array.isArray(x) ? lista.push(...x) : x && lista.push(x));
+  const saida = [];
+  const add = (x) => (Array.isArray(x) ? saida.push(...x) : x && saida.push(x));
 
   add(variacaoPeriodo(tipo, r));
   if (tipo === 'propostas') {
     add(conversao(r));
     add(propostasParadas(f));
-    add(motivosPerda(r.rankings));
+    add(motivosPerda(r.rankings, f));
     add(conversaoPor('vendedor', 'vendedor', w));
     add(conversaoPor('linha', 'marca', w));
     add(concentracao(tipo, w));
@@ -316,5 +369,5 @@ export function gerarInsights(tipo, f = {}) {
     add(concentracao(tipo, w));
     add(mixFornecedor(tipo, w, wAnt));
   }
-  return lista;
+  return saida;
 }
