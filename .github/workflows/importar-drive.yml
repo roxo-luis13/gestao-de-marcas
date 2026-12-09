@@ -1,14 +1,15 @@
 name: Importar do Google Drive
 
 # Busca as planilhas na pasta do Google Drive e envia ao banco (só o que mudou).
-# Roda de hora em hora e também pelo botão "Run workflow" (aba Actions).
+# Por enquanto a importação é feita no computador; este workflow só roda pelo botão
+# "Run workflow" (aba Actions). Para rodar sozinho de hora em hora, descomente o "schedule" abaixo.
 # Segredos necessários (Settings > Secrets and variables > Actions):
 #   DATABASE_URL, GOOGLE_SERVICE_ACCOUNT_JSON, DRIVE_PASTA
 # O registro desta execução é público: o script mostra só nomes de arquivos e contagens.
 
 on:
-  schedule:
-    - cron: '17 * * * *'
+  # schedule:
+  #   - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       tudo:
