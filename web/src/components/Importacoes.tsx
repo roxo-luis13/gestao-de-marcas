@@ -90,8 +90,9 @@ export default function Importacoes({ versao, usuario, onVerificarUsuario, atual
           o seu usuário e importa a pasta de origem (<code>C:\Origem</code>) por aqui mesmo.
         </p>
         <p>
-          Arquivos que começam com <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só
-          arquivos novos ou alterados são enviados. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o importado por último: nada fica
+          Arquivos no formato <code>periodo.mês.seção.ano</code> (seção <code>prop</code>, <code>pv</code> ou <code>nf</code>) ou que começam com{' '}
+          <code>geral.prop</code>, <code>geral.pv</code> e <code>geral.nf</code> vão para Propostas, Pedidos e Notas Fiscais. Só arquivos novos ou
+          alterados são enviados, em ordem de ano e mês. Se uma proposta, pedido ou NF aparecer em mais de um arquivo, vale o mais recente: nada fica
           duplicado.
         </p>
         {usuario?.importador ? (

@@ -16,8 +16,8 @@ export default function BoasVindas({ usuario, pasta, ocupado, onConectar, onArqu
       <section className="cartao boas-vindas">
         <h2>Ainda não há dados no banco</h2>
         <p>
-          O banco na nuvem está conectado, mas vazio. Quem cuida das planilhas entra com o seu usuário e importa os arquivos <code>geral.prop…</code>,{' '}
-          <code>geral.pv…</code> e <code>geral.nf…</code> pelo botão <b>Atualizar dados</b>, no topo.
+          O banco na nuvem está conectado, mas vazio. Quem cuida das planilhas entra com o seu usuário e importa as planilhas de propostas,{' '}
+          pedidos e notas (<code>periodo.mês.seção.ano</code>, seção <code>prop</code>, <code>pv</code> ou <code>nf</code>) pelo botão <b>Atualizar dados</b>, no topo.
         </p>
         <button className="botao primario" onClick={onEntrar}>
           Atualizar dados
@@ -29,7 +29,7 @@ export default function BoasVindas({ usuario, pasta, ocupado, onConectar, onArqu
     <section className="cartao boas-vindas">
       <h2>Vamos carregar os dados</h2>
       <p>
-        O banco na nuvem está vazio. Escolha a pasta com as planilhas <code>geral.prop…</code>, <code>geral.pv…</code> e <code>geral.nf…</code>: o app lê
+        O banco na nuvem está vazio. Escolha a pasta com as planilhas (<code>periodo.mês.seção.ano</code>, seção <code>prop</code>, <code>pv</code> ou <code>nf</code>): o app lê
         os arquivos neste computador e envia para o banco. Depois disso, todo mundo com o link vê os dados.
       </p>
       {pastaSuportada ? (
