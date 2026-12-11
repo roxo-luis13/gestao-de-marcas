@@ -16,6 +16,10 @@ const funcoes = {
   },
   sessao: (token) => definirSessao(token),
   limpar: () => limparMemoria(),
+  clientes: () =>
+    memo('clientes', async () =>
+      (await q(`SELECT cliente FROM (SELECT cliente FROM pedidos UNION SELECT cliente FROM notas UNION SELECT cliente FROM propostas) c WHERE cliente IS NOT NULL ORDER BY 1`)).map((r) => r.cliente)
+    ),
   meta: (tipo) => memo('meta', meta, tipo),
   opcoes: (tipo, f) => memo('opcoes', opcoes, tipo, f),
   kpis: (tipo, f) => memo('kpis', kpis, tipo, f),

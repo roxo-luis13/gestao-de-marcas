@@ -54,6 +54,21 @@ repetição e retornos).
 - Quem entrou mas **não está liberado** tem um ToDo só seu, guardado na nuvem.
 - **Sem login**, as tarefas ficam só no navegador.
 
+## Visitas
+
+A aba **Visitas** registra as visitas a clientes (só para **usuários liberados**; toda a equipe vê as visitas de todos).
+
+- **Nova visita:** a data vem preenchida com o dia de hoje (dá para mudar). Toque em **Gravar áudio da visita**, fale
+  sobre a visita e toque em **Parar**. O texto aparece em *Transcrição* e a IA preenche **resumo, empresa, contato,
+  assuntos, próximos passos e oportunidades**. Confira e **Salvar visita**.
+  - Com chave do **Groq** configurada no Assistente IA, a transcrição é feita pelo Whisper do Groq (melhor qualidade).
+  - Sem chave do Groq, usa o **ditado do próprio navegador** (Chrome/Android, Safari no iPhone).
+  - O resumo usa a IA configurada no Assistente (DeepSeek ou Groq). Sem chave, dá para escrever à mão.
+  - **O áudio não é guardado**, só o texto. Ao usar, o áudio vai para o Groq e o texto para o provedor de IA.
+- **Histórico:** busca por período, empresa ou qualquer palavra do texto; toque numa visita para ver tudo, editar ou apagar.
+- **Relatório:** escolha as colunas (data, empresa, contato, quem registrou, resumo, assuntos, próximos passos,
+  oportunidades, transcrição), filtre e **Exporte para Excel**.
+
 ## Assistente IA
 
 No botão **Assistente IA** (canto inferior direito, em qualquer tela) você pergunta em português sobre os dados ("quais clientes pararam de comprar?",
@@ -90,7 +105,7 @@ Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas; `0005` visitas
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)

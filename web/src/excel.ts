@@ -21,7 +21,7 @@ const nomeArquivo = (titulo: string) =>
     .toLowerCase()
     .slice(0, 60) || 'insight'}-${new Date().toISOString().slice(0, 10)}.xlsx`;
 
-export async function baixarExcel(titulo: string, texto: string, lista: ListaInsight, contexto: string[] = []) {
+export async function baixarExcel(titulo: string, texto: string, lista: ListaInsight, contexto: string[] = [], rotulo = 'Insight') {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Gestão de Marcas';
@@ -45,7 +45,7 @@ export async function baixarExcel(titulo: string, texto: string, lista: ListaIns
   const info = wb.addWorksheet('Sobre');
   info.columns = [{ width: 18 }, { width: 100 }];
   const linhasInfo: [string, string][] = [
-    ['Insight', titulo],
+    [rotulo, titulo],
     ['Descrição', texto],
     ...contexto.map((c): [string, string] => ['Filtros', c]),
     ['Linhas', lista.total && lista.total > lista.linhas.length ? `${lista.linhas.length} (de ${lista.total}; a lista foi limitada)` : String(lista.linhas.length)],

@@ -47,7 +47,7 @@ class ErroApi extends Error {
   }
 }
 
-async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: AbortSignal, provedor = lerProvedor()) {
+export async function chamarApi(caminho: string, chave: string, corpo?: any, sinal?: AbortSignal, provedor = lerProvedor()) {
   const nome = PROVEDORES[provedor].nome;
   let r: Response;
   try {

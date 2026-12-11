@@ -42,6 +42,7 @@ export const api = {
   meta: (t: Tipo) => chamar('meta', [t]),
   opcoes: (t: Tipo, f: Filtro) => chamar<Record<string, { valor: string; n: number }[]>>('opcoes', [t, f]),
   limparCache: () => chamar('limpar'),
+  clientes: () => chamar<string[]>('clientes'),
   kpis: (t: Tipo, f: Filtro) => chamar('kpis', [t, f]),
   mensal: (t: Tipo, f: Filtro) => chamar<any[]>('mensal', [t, f]),
   rankings: (t: Tipo, f: Filtro) => chamar<Record<string, any>>('rankings', [t, f]),
