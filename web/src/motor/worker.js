@@ -1,6 +1,6 @@
 // Worker: faz as consultas ao banco na nuvem (e a leitura das planilhas) fora da tela, para a interface não travar.
 import { q, rpc, bancoConfigurado, definirSessao } from './db.js';
-import { meta, opcoes, resumo, linhas, linhasCsv, documentosMes } from './consultas.js';
+import { meta, opcoes, kpis, mensal, rankings, resumo, linhas, linhasCsv, documentosMes, memo, limparMemoria } from './consultas.js';
 import { gerarInsights } from './insights.js';
 import { verificar, importar } from './importacao.js';
 import { esquema, consultar } from './ia.js';
@@ -15,11 +15,15 @@ const funcoes = {
     return { configurado: true, ...r };
   },
   sessao: (token) => definirSessao(token),
-  meta: (tipo) => meta(tipo),
-  opcoes: (tipo, f) => opcoes(tipo, f),
+  limpar: () => limparMemoria(),
+  meta: (tipo) => memo('meta', meta, tipo),
+  opcoes: (tipo, f) => memo('opcoes', opcoes, tipo, f),
+  kpis: (tipo, f) => memo('kpis', kpis, tipo, f),
+  mensal: (tipo, f) => memo('mensal', mensal, tipo, f),
+  rankings: (tipo, f) => memo('rankings', rankings, tipo, f),
   resumo: (tipo, f) => resumo(tipo, f),
-  insights: (tipo, f) => gerarInsights(tipo, f),
-  linhas: (tipo, f, p) => linhas(tipo, f, p),
+  insights: (tipo, f) => memo('insights', gerarInsights, tipo, f),
+  linhas: (tipo, f, p) => memo('linhas', linhas, tipo, f, p),
   documentosMes: (tipo, f, mes, anterior) => documentosMes(tipo, f, mes, anterior),
   csv: async (tipo, f) => new Blob(await linhasCsv(tipo, f), { type: 'text/csv;charset=utf-8' }),
   importacoes: async () => {
@@ -30,8 +34,8 @@ const funcoes = {
     return { importacoes: importacoes.map((r) => ({ ...r, detalhes: r.detalhes ? JSON.parse(r.detalhes) : [] })), arquivos };
   },
   verificar: (arquivos, forcar) => verificar(arquivos, forcar),
-  importar: (arquivos, opts, id) => importar(arquivos, { ...opts, progresso: (texto) => postMessage({ id, progresso: texto }) }),
-  apagar: () => rpc('imp_apagar_tudo', {}),
+  importar: (arquivos, opts, id) => (limparMemoria(), importar(arquivos, { ...opts, progresso: (texto) => postMessage({ id, progresso: texto }) })),
+  apagar: () => (limparMemoria(), rpc('imp_apagar_tudo', {})),
   iaEsquema: () => esquema(),
   iaConsultar: (sql) => consultar(sql),
 };
