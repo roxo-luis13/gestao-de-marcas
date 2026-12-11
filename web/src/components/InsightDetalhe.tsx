@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { moedaCentavos, numero, pct, dataBR } from '../formato';
 import { baixarExcel, type ListaInsight } from '../excel';
 import { useEditarSituacao } from '../situacao';
+import { usePode } from '../permissoes';
 
 const POR_PAGINA = 200;
 // o texto do card termina com "Maiores:" (os destaques); na lista completa isso não faz sentido
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
+  const podeExportar = usePode('exportar');
   const ref = useRef<HTMLDialogElement>(null);
   const { colunas, linhas, total } = insight.lista;
   const [busca, setBusca] = useState('');
@@ -90,9 +92,11 @@ export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
             {numero(filtradas.length)} {filtradas.length === 1 ? 'linha' : 'linhas'}
             {total && total > linhas.length ? ` (lista limitada às ${numero(linhas.length)} maiores de ${numero(total)})` : ''}
           </span>
-          <button className="botao primario" onClick={exportar} disabled={gerando || !filtradas.length}>
-            {gerando ? 'Gerando…' : 'Baixar Excel'}
-          </button>
+          {podeExportar && (
+            <button className="botao primario" onClick={exportar} disabled={gerando || !filtradas.length}>
+              {gerando ? 'Gerando…' : 'Baixar Excel'}
+            </button>
+          )}
         </div>
         {erro && <div className="faixa erro">{erro}</div>}
         {colProposta >= 0 && <p className="sutil pequeno">Clique no número de uma proposta para ver o histórico e alterar a situação.</p>}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { api, Tipo } from './api';
 import Painel from './components/Painel';
 import Importacoes from './components/Importacoes';
@@ -8,24 +8,124 @@ import Todo from './components/Todo';
 import Visitas from './components/Visitas';
 import SituacaoProposta from './components/SituacaoProposta';
 import { EditarSituacao } from './situacao';
-import { observarUsuario, atualizarUsuario, Usuario } from './auth';
+import Acessos from './components/Acessos';
+import { FormEntrar, FormTrocarSenha } from './components/Conta';
+import { observarUsuario, atualizarUsuario, pode, sair, Permissao, Usuario } from './auth';
+import { UsuarioAtual } from './permissoes';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'todo' | 'visitas';
+type Aba = Tipo | 'todo' | 'visitas' | 'acessos';
 
-const ABAS: { id: Aba; rotulo: string }[] = [
-  { id: 'propostas', rotulo: 'Propostas' },
-  { id: 'pedidos', rotulo: 'Pedidos de Venda' },
-  { id: 'notas', rotulo: 'Notas Fiscais' },
-  { id: 'visitas', rotulo: 'Visitas' },
-  { id: 'todo', rotulo: 'ToDo' },
+// cada aba aparece só para quem tem a permissão dela
+const ABAS: { id: Aba; rotulo: string; permissao: Permissao }[] = [
+  { id: 'propostas', rotulo: 'Propostas', permissao: 'propostas' },
+  { id: 'pedidos', rotulo: 'Pedidos de Venda', permissao: 'pedidos' },
+  { id: 'notas', rotulo: 'Notas Fiscais', permissao: 'notas' },
+  { id: 'visitas', rotulo: 'Visitas', permissao: 'visitas' },
+  { id: 'todo', rotulo: 'ToDo', permissao: 'todo' },
+  { id: 'acessos', rotulo: 'Acessos', permissao: 'acessos' },
 ];
 
+/** Tela inteira com o logo, para o login e as esperas. */
+function TelaEntrada({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const [logoOk, setLogoOk] = useState(true);
+  return (
+    <div className="tela-entrada">
+      <section className="cartao conta entrada-cartao">
+        <div className="entrada-marca">
+          {logoOk && (
+            <span className="logo-empresa">
+              <img src="./logo.png" alt="WSA Automação Industrial" onError={() => setLogoOk(false)} />
+            </span>
+          )}
+          <span className="marca-nome">Gestão de Marcas</span>
+        </div>
+        <h2>{titulo}</h2>
+        {children}
+      </section>
+    </div>
+  );
+}
+
 export default function App() {
-  const [aba, setAba] = useState<Aba>(() => {
-    const salva = localStorage.getItem('gm.aba') as Aba;
-    return ABAS.some((a) => a.id === salva) ? salva : 'propostas';
-  });
+  // undefined = ainda conferindo a sessão; null = ninguém entrou
+  const [usuario, setUsuario] = useState<Usuario | null | undefined>(undefined);
+  const [recuperacao, setRecuperacao] = useState(false); // chegou pelo link de "esqueci a senha"
+  const [erroLogin, setErroLogin] = useState<string | null>(null);
+
+  useEffect(
+    () =>
+      observarUsuario(
+        (u, rec) => {
+          setErroLogin(null);
+          setUsuario(u);
+          if (rec) setRecuperacao(true);
+        },
+        setErroLogin
+      ),
+    []
+  );
+
+  if (usuario === undefined)
+    return (
+      <TelaEntrada titulo={erroLogin ? 'Não foi possível conferir o seu acesso' : 'Carregando…'}>
+        {erroLogin && (
+          <>
+            <p className="faixa erro">{erroLogin}</p>
+            <button className="botao primario" onClick={() => location.reload()}>
+              Tentar de novo
+            </button>
+          </>
+        )}
+      </TelaEntrada>
+    );
+  if (!usuario)
+    return (
+      <TelaEntrada titulo="Entrar">
+        <p className="sutil">Os dados são da equipe. Entre com o seu e-mail e senha. Quem ainda não tem conta pode criar uma; um administrador libera o acesso.</p>
+        <FormEntrar />
+      </TelaEntrada>
+    );
+  if (recuperacao)
+    return (
+      <TelaEntrada titulo="Criar uma nova senha">
+        <p className="sutil">Você entrou pelo link do e-mail como {usuario.email}. Escolha a nova senha.</p>
+        <FormTrocarSenha onPronto={() => setTimeout(() => setRecuperacao(false), 1200)} />
+        <div className="botoes">
+          <button className="botao link" onClick={() => setRecuperacao(false)}>
+            Agora não
+          </button>
+        </div>
+      </TelaEntrada>
+    );
+  if (!ABAS.some((a) => pode(usuario, a.permissao)))
+    return (
+      <TelaEntrada titulo={usuario.nivel ? 'Acesso bloqueado' : 'Aguardando liberação'}>
+        <p>
+          Você entrou como <b>{usuario.email}</b>.
+        </p>
+        <p className="sutil">
+          {usuario.nivel
+            ? 'O seu acesso foi bloqueado por um administrador. Fale com ele se achar que é um engano.'
+            : 'A sua conta foi criada, mas um administrador ainda precisa escolher o seu nível de acesso. Depois que ele liberar, clique em Verificar de novo.'}
+        </p>
+        <div className="botoes">
+          <button className="botao primario" onClick={async () => setUsuario(await atualizarUsuario())}>
+            Verificar de novo
+          </button>
+          <button className="botao" onClick={() => sair()}>
+            Sair
+          </button>
+        </div>
+      </TelaEntrada>
+    );
+  return <Aplicativo usuario={usuario} setUsuario={setUsuario} />;
+}
+
+function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u: Usuario | null) => void }) {
+  const abas = ABAS.filter((a) => pode(usuario, a.permissao));
+  const [abaEscolhida, setAba] = useState<Aba>(() => localStorage.getItem('gm.aba') as Aba);
+  const aba: Aba = abas.some((a) => a.id === abaEscolhida) ? abaEscolhida : abas[0].id;
   const [painelAberto, setPainelAberto] = useState(false); // "Atualizar dados" (importação, login, histórico)
   const [iaAberta, setIaAberta] = useState(false);
   const [iaMontada, setIaMontada] = useState(false); // o assistente fica montado depois de aberto: a conversa não se perde
@@ -35,13 +135,11 @@ export default function App() {
   const [contagem, setContagem] = useState<{ configurado: boolean; propostas: number; pedidos: number; notas: number; atualizado?: string | null } | null>(
     null
   );
-  const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [propostaAberta, setPropostaAberta] = useState<string | null>(null); // alterar situação
   const [logoOk, setLogoOk] = useState(true); // web/public/logo.png; sem o arquivo, volta ao ícone simples
   const [pasta, setPasta] = useState<EstadoPasta>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; erro?: boolean } | null>(null);
-  const inicializado = useRef(false);
   const conferiuPasta = useRef(false);
 
   useEffect(() => localStorage.setItem('gm.aba', aba), [aba]);
@@ -111,17 +209,14 @@ export default function App() {
     }
   }
 
-  // Login: quem entra (e está liberado) pode importar; o token vai para o worker
-  useEffect(() => observarUsuario(setUsuario), []);
-
-  // Ao abrir: conta os dados do banco na nuvem
+  // Ao entrar (ou quando o nível muda): conta os dados que esta pessoa pode ver
+  const chaveAcesso = `${usuario.id}|${usuario.permissoes.join(',')}`;
   useEffect(() => {
-    if (inicializado.current) return;
-    inicializado.current = true;
     (async () => {
       setProgresso('Conectando ao banco…');
       try {
         await recarregarContagem();
+        novaVersao();
         setPasta(pastaSuportada ? await estadoPasta() : null);
       } catch (e: any) {
         setAviso({ texto: `Erro ao carregar: ${e.message}`, erro: true });
@@ -129,11 +224,11 @@ export default function App() {
         setProgresso(null);
       }
     })();
-  }, []);
+  }, [chaveAcesso]);
 
   // Importador logado com a pasta já autorizada: confere a pasta e envia o que mudou
   useEffect(() => {
-    if (!usuario?.importador || !contagem || conferiuPasta.current) return;
+    if (!usuario.importador || !contagem || conferiuPasta.current) return;
     conferiuPasta.current = true;
     if (pasta?.permissao === 'granted') atualizar(false, 'ao abrir o app');
   }, [usuario, contagem, pasta]);
@@ -177,7 +272,8 @@ export default function App() {
   }, [iaAberta]);
 
   return (
-    <EditarSituacao.Provider value={usuario?.importador ? setPropostaAberta : null}>
+    <UsuarioAtual.Provider value={usuario}>
+    <EditarSituacao.Provider value={pode(usuario, 'editar_situacao') ? setPropostaAberta : null}>
     <div className="app">
       <header className="topo">
         <div className="marca">
@@ -193,7 +289,7 @@ export default function App() {
           <span className="marca-nome">Gestão de Marcas</span>
         </div>
         <nav className="abas" role="tablist">
-          {ABAS.map((a) => (
+          {abas.map((a) => (
             <button key={a.id} role="tab" aria-selected={aba === a.id} className={aba === a.id ? 'ativa' : ''} onClick={() => setAba(a.id)}>
               {a.rotulo}
             </button>
@@ -205,8 +301,8 @@ export default function App() {
               <span className="giro" aria-hidden /> {progresso}
             </span>
           )}
-          <button className="botao link" onClick={abrirPainel} title={usuario ? usuario.email : 'Entrar para importar planilhas e usar o ToDo da equipe'}>
-            {usuario ? usuario.email.split('@')[0] : 'Entrar'}
+          <button className="botao link" onClick={abrirPainel} title={`${usuario.email} · ${usuario.nivel}`}>
+            {usuario.email.split('@')[0]}
           </button>
           <button className="botao primario" onClick={abrirPainel}>
             Atualizar<span className="so-desktop"> dados</span>
@@ -214,7 +310,7 @@ export default function App() {
         </div>
       </header>
 
-      {usuario?.importador && pasta && pasta.permissao !== 'granted' && !progresso && (
+      {usuario.importador && pasta && pasta.permissao !== 'granted' && !progresso && (
         <div className="faixa info" role="status">
           O navegador pede sua confirmação para ler a pasta <b>{pasta.nome}</b>.
           <button className="botao primario" onClick={() => atualizar(true, 'ao abrir o app')}>
@@ -234,10 +330,12 @@ export default function App() {
       )}
 
       <main>
-        {aba === 'visitas' ? (
-          <Visitas usuario={usuario} onEntrar={abrirPainel} />
+        {aba === 'acessos' ? (
+          <Acessos usuario={usuario} onMeuAcessoMudou={async () => setUsuario(await atualizarUsuario())} />
+        ) : aba === 'visitas' ? (
+          <Visitas usuario={usuario} />
         ) : aba === 'todo' ? (
-          <Todo key={usuario ? `${usuario.id}-${usuario.importador}` : 'local'} usuario={usuario} />
+          <Todo key={chaveAcesso} usuario={usuario} />
         ) : !contagem ? (
           <div className="vazio">{aviso?.erro ? 'Não foi possível carregar os dados.' : 'Carregando…'}</div>
         ) : !contagem.configurado ? (
@@ -289,12 +387,12 @@ export default function App() {
         )}
       </dialog>
 
-      {!iaAberta && (
+      {!iaAberta && pode(usuario, 'ia') && (
         <button className="ia-flutuante" onClick={abrirIa} title="Pergunte sobre os dados" aria-label="Assistente IA">
           <span aria-hidden>✦</span> <span className="ia-rotulo">Assistente IA</span>
         </button>
       )}
-      {iaMontada && (
+      {iaMontada && pode(usuario, 'ia') && (
         <section className={`ia-popup ${iaAberta ? 'aberto' : ''} ${iaGrande ? 'grande' : ''}`} aria-label="Assistente IA" aria-hidden={!iaAberta}>
           <div className="ia-popup-topo">
             <b>✦ Assistente IA</b>
@@ -313,5 +411,6 @@ export default function App() {
       {propostaAberta && <SituacaoProposta numero={propostaAberta} onFechar={() => setPropostaAberta(null)} onAlterado={novaVersao} />}
     </div>
     </EditarSituacao.Provider>
+    </UsuarioAtual.Provider>
   );
 }

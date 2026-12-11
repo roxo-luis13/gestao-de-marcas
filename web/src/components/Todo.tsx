@@ -41,10 +41,10 @@ function ordenar(lista: Tarefa[], ordem: Ordem) {
   return r;
 }
 
-export default function Todo({ usuario }: { usuario?: { id: string; email: string; importador?: boolean } | null }) {
+export default function Todo({ usuario }: { usuario?: { id: string; email: string; permissoes?: string[] } | null }) {
   const usuarioId = usuario?.id ?? null;
   // equipe: usuários liberados compartilham as mesmas tarefas; pessoal: só a pessoa vê; local: sem login
-  const modo = !usuario ? 'local' : usuario.importador ? 'equipe' : 'pessoal';
+  const modo = !usuario ? 'local' : usuario.permissoes?.includes('todo') ? 'equipe' : 'pessoal';
   const base = useRef<EstadoTodo | null>(null); // última versão já combinada com a nuvem (modo equipe)
   const [estado, setEstado] = useState<EstadoTodo | null>(null);
   const [visao, setVisao] = useState<string>(() => localStorage.getItem('gm.todo.visao') || 'meudia');
@@ -368,7 +368,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           {modo === 'equipe' ? (
             <>Compartilhado com a equipe: todos os usuários liberados veem e editam as mesmas tarefas, na hora.</>
           ) : usuario ? (
-            <>Salvo na nuvem ({usuario.email}), só você vê. Para compartilhar com a equipe, peça para liberarem o seu usuário.</>
+            <>Salvo na nuvem ({usuario.email}), só você vê. Para compartilhar com a equipe, peça a um administrador um nível com o ToDo.</>
           ) : (
             <>Salvo só neste navegador. Clique em <b>Entrar</b>, no topo, para guardar na nuvem.</>
           )}

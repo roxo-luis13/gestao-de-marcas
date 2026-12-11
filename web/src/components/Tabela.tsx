@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, Filtro, Tipo } from '../api';
 import { dataBR, moedaCentavos, numero } from '../formato';
 import { useEditarSituacao } from '../situacao';
+import { usePode } from '../permissoes';
 
 const MONETARIAS = new Set(['total', 'unitario', 'custo_medio', 'custo_liq', 'venda_liq', 'frete']);
 
@@ -13,6 +14,7 @@ function celula(col: any, v: any) {
 }
 
 export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: Filtro; versao: number }) {
+  const podeExportar = usePode('exportar');
   const [pagina, setPagina] = useState(1);
   const [ordem, setOrdem] = useState({ col: 'data', dir: 'desc' });
   const [res, setRes] = useState<any>(null);
@@ -45,9 +47,11 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
           <label className="pequeno">
             <input type="checkbox" checked={todasColunas} onChange={(e) => setTodasColunas(e.target.checked)} /> Todas as colunas
           </label>
-          <button className="botao" onClick={() => api.baixarCsv(tipo, filtro)}>
-            Exportar para Excel (CSV)
-          </button>
+          {podeExportar && (
+            <button className="botao" onClick={() => api.baixarCsv(tipo, filtro)}>
+              Exportar para Excel (CSV)
+            </button>
+          )}
         </div>
       </div>
       <div className="tabela-rolagem">

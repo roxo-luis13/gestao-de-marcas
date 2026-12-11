@@ -1,6 +1,7 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import { Usuario } from '../auth';
+import { pode, Usuario } from '../auth';
+import { usePode } from '../permissoes';
 import { baixarExcel, ColunaLista } from '../excel';
 import { dataBR } from '../formato';
 import { apagarVisita, CAMPOS_VISITA, FiltroVisitas, hojeISO, listarVisitas, salvarVisita, Visita } from '../visitas/dados';
@@ -13,7 +14,7 @@ type Sub = 'nova' | 'historico' | 'relatorio';
 const vazia = (): Visita => ({ data: hojeISO(), empresa: '', contato: '', resumo: '', assuntos: '', proximos_passos: '', oportunidades: '', transcricao: '' });
 const nomeAutor = (v: Visita) => (v.autor_email ? nomeDeEmail(v.autor_email) : '—');
 
-export default function Visitas({ usuario, onEntrar }: { usuario: Usuario | null; onEntrar: () => void }) {
+export default function Visitas({ usuario }: { usuario: Usuario | null }) {
   const [sub, setSub] = useState<Sub>(() => (localStorage.getItem('gm.visitas.sub') as Sub) || 'nova');
   const [editando, setEditando] = useState<Visita>(vazia);
   const [versao, setVersao] = useState(0); // muda ao salvar/apagar: recarrega histórico e relatório
@@ -24,17 +25,11 @@ export default function Visitas({ usuario, onEntrar }: { usuario: Usuario | null
     api.clientes().then(setClientes).catch(() => {});
   }, []);
 
-  if (!usuario?.importador) {
+  if (!usuario || !pode(usuario, 'visitas')) {
     return (
       <section className="cartao boas-vindas">
         <h2>Visitas</h2>
-        <p>
-          As visitas ficam guardadas na nuvem e são compartilhadas com a equipe. Para registrar e consultar, entre com um usuário liberado pelo botão{' '}
-          <b>{usuario ? 'Atualizar dados' : 'Entrar'}</b>, no topo.
-        </p>
-        <button className="botao primario" onClick={onEntrar}>
-          {usuario ? 'Ver minha conta' : 'Entrar'}
-        </button>
+        <p>O seu nível de acesso não inclui as visitas. Peça a um administrador para mudar o seu nível.</p>
       </section>
     );
   }
@@ -395,6 +390,7 @@ function Historico({ versao, onEditar, onApagado }: { versao: number; onEditar: 
 const PADRAO_REL = ['data', 'empresa', 'autor_email', 'resumo', 'proximos_passos'];
 
 function Relatorio({ versao }: { versao: number }) {
+  const podeExportar = usePode('exportar');
   const [f, setF] = useState<FiltroVisitas>({});
   const [cols, setCols] = useState<string[]>(() => JSON.parse(localStorage.getItem('gm.visitas.colunas') || 'null') ?? PADRAO_REL);
   const [baixando, setBaixando] = useState(false);
@@ -442,9 +438,11 @@ function Relatorio({ versao }: { versao: number }) {
       {erro && <div className="faixa erro">Erro: {erro}</div>}
       <div className="tabela-topo">
         <span className="sutil">{lista ? `${lista.length} visita(s)` : 'Carregando…'}</span>
-        <button className="botao primario" onClick={exportar} disabled={!lista?.length || !escolhidas.length || baixando}>
-          {baixando ? 'Gerando…' : 'Exportar para Excel'}
-        </button>
+        {podeExportar && (
+          <button className="botao primario" onClick={exportar} disabled={!lista?.length || !escolhidas.length || baixando}>
+            {baixando ? 'Gerando…' : 'Exportar para Excel'}
+          </button>
+        )}
       </div>
       {lista && lista.length > 0 && escolhidas.length > 0 && (
         <div className="tabela-rolagem">
