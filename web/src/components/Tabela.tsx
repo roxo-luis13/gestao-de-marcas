@@ -30,15 +30,15 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
     };
   }, [tipo, filtro, pagina, ordem, versao]);
 
-  if (!res) return null;
+  if (!res) return <p className="sutil">Carregando…</p>;
   const colunas = todasColunas ? res.colunas : res.padrao.map((c: string) => res.colunas.find((x: any) => x.col === c)).filter(Boolean);
   const paginas = Math.max(1, Math.ceil(res.total / porPagina));
   const ordenar = (col: string) => setOrdem((o) => ({ col, dir: o.col === col && o.dir === 'desc' ? 'asc' : 'desc' }));
 
   return (
-    <section className="cartao tabela-cartao">
+    <div className="tabela-cartao">
       <div className="tabela-topo">
-        <h3>Registros ({numero(res.total)} linhas)</h3>
+        <span className="sutil">{numero(res.total)} linhas</span>
         <div className="tabela-acoes">
           <label className="pequeno">
             <input type="checkbox" checked={todasColunas} onChange={(e) => setTodasColunas(e.target.checked)} /> Todas as colunas
@@ -90,6 +90,6 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
           »
         </button>
       </div>
-    </section>
+    </div>
   );
 }

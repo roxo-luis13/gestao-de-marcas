@@ -61,14 +61,12 @@ const lista = (arr) => arr.map((s) => `'${s.replace(/'/g, "''")}'`).join(',');
 
 export async function meta(tipo) {
   const t = TIPOS[tipo];
-  const [r, opcoesFiltros, ult] = await Promise.all([
+  // As opções dos filtros vêm depois, por opcoes() (já em cascata): aqui só o essencial para abrir a tela
+  const [r, ult] = await Promise.all([
     um(`SELECT MIN(data) AS min, MAX(data) AS max, COUNT(*) AS linhas FROM ${t.tabela}`),
-    Promise.all(
-      t.filtros.map((fl) => q(`SELECT COALESCE("${fl.campo}", '') AS valor, COUNT(*) AS n FROM ${t.tabela} GROUP BY 1 ORDER BY n DESC`))
-    ),
     um(`SELECT MAX(importado_em) AS em FROM arquivos WHERE tipo = ?`, [tipo]),
   ]);
-  const filtros = t.filtros.map((fl, i) => ({ campo: fl.campo, rotulo: fl.rotulo, opcoes: opcoesFiltros[i] }));
+  const filtros = t.filtros.map((fl) => ({ campo: fl.campo, rotulo: fl.rotulo }));
   return { titulo: t.titulo, min: r.min, max: r.max, linhas: r.linhas, filtros, ultimaImportacao: ult?.em ?? null };
 }
 
@@ -151,51 +149,66 @@ async function ranking(tipo, w, campo, limite = 10) {
   return { total, itens: top };
 }
 
-// O resumo é usado pela tela e pelos insights ao mesmo tempo: guardamos por alguns segundos para não repetir
-const cacheResumo = new Map();
+// Cada bloco da tela pede só a sua parte: números (KPIs), série mensal e rankings.
+// O resumo completo (usado pelos insights) junta as três.
 
-export function resumo(tipo, f = {}) {
-  const chave = `${tipo}|${JSON.stringify(f)}`;
-  const c = cacheResumo.get(chave);
-  if (c && Date.now() - c.em < 15000) return c.p;
-  const p = calcularResumo(tipo, f);
-  cacheResumo.set(chave, { em: Date.now(), p });
-  p.catch(() => cacheResumo.delete(chave));
-  if (cacheResumo.size > 30) cacheResumo.delete(cacheResumo.keys().next().value);
-  return p;
+export async function kpis(tipo, f = {}) {
+  const [atual, anterior] = await Promise.all([totais(tipo, montarWhere(tipo, f)), totais(tipo, montarWhere(tipo, f, { deslocarAnos: -1 }))]);
+  return { atual, anterior };
 }
 
-async function calcularResumo(tipo, f) {
-  const w = montarWhere(tipo, f);
-  const wAnt = montarWhere(tipo, f, { deslocarAnos: -1 });
-  const pedidosRanking = { cliente: [w, 'cliente'], vendedor: [w, 'vendedor'] };
-  if (tipo === 'propostas') {
-    pedidosRanking.linha = [w, 'linha'];
-    pedidosRanking.situacao = [w, 'situacao', 12];
-    const wPerd = montarWhere(tipo, { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
-    pedidosRanking.motivo = [wPerd, 'motivo', 8];
-  } else {
-    pedidosRanking.fornecedor = [w, 'fornecedor'];
-    pedidosRanking.uf = [w, 'uf', 8];
-    if (tipo === 'notas') pedidosRanking.operacao = [w, 'operacao'];
-    if (tipo === 'pedidos') pedidosRanking.status = [w, 'status'];
-  }
-  const nomes = Object.keys(pedidosRanking);
-  const [atual, anterior, serie, serieAntLista, ...rks] = await Promise.all([
-    totais(tipo, w),
-    totais(tipo, wAnt),
-    serieMensal(tipo, w),
-    serieMensal(tipo, wAnt),
-    ...nomes.map((k) => ranking(tipo, ...pedidosRanking[k])),
-  ]);
+export async function mensal(tipo, f = {}) {
+  const [serie, serieAntLista] = await Promise.all([serieMensal(tipo, montarWhere(tipo, f)), serieMensal(tipo, montarWhere(tipo, f, { deslocarAnos: -1 }))]);
   const serieAnt = new Map(serieAntLista.map((s) => [s.mes, s]));
-  const mensal = serie.map((s) => {
+  return serie.map((s) => {
     const [y, m] = s.mes.split('-');
     const ant = serieAnt.get(`${Number(y) - 1}-${m}`);
     return { mes: s.mes, valor: s.valor, documentos: s.documentos, valorAnterior: ant?.valor ?? null };
   });
-  const rankings = Object.fromEntries(nomes.map((k, i) => [k, rks[i]]));
-  return { atual, anterior, mensal, rankings };
+}
+
+export async function rankings(tipo, f = {}) {
+  const w = montarWhere(tipo, f);
+  const pedidos = { cliente: [w, 'cliente'], vendedor: [w, 'vendedor'] };
+  if (tipo === 'propostas') {
+    pedidos.linha = [w, 'linha'];
+    pedidos.situacao = [w, 'situacao', 12];
+    const wPerd = montarWhere(tipo, { ...f, campos: { ...(f.campos ?? {}), situacao: SITUACAO_PERDIDA } });
+    pedidos.motivo = [wPerd, 'motivo', 8];
+  } else {
+    pedidos.fornecedor = [w, 'fornecedor'];
+    pedidos.uf = [w, 'uf', 8];
+    if (tipo === 'notas') pedidos.operacao = [w, 'operacao'];
+    if (tipo === 'pedidos') pedidos.status = [w, 'status'];
+  }
+  const nomes = Object.keys(pedidos);
+  const rks = await Promise.all(nomes.map((k) => ranking(tipo, ...pedidos[k])));
+  return Object.fromEntries(nomes.map((k, i) => [k, rks[i]]));
+}
+
+export async function resumo(tipo, f = {}) {
+  const [k, m, r] = await Promise.all([memo('kpis', kpis, tipo, f), memo('mensal', mensal, tipo, f), memo('rankings', rankings, tipo, f)]);
+  return { ...k, mensal: m, rankings: r };
+}
+
+// Guarda o que já foi consultado: voltar a uma aba ou a um filtro já visto é instantâneo.
+// A tela limpa a memória quando os dados mudam (importação ou "Buscar dados mais recentes").
+const memoria = new Map();
+const VALIDADE = 10 * 60 * 1000;
+
+export function memo(nome, fn, ...args) {
+  const chave = `${nome}|${JSON.stringify(args)}`;
+  const c = memoria.get(chave);
+  if (c && Date.now() - c.em < VALIDADE) return c.p;
+  const p = fn(...args);
+  memoria.set(chave, { em: Date.now(), p });
+  p.catch(() => memoria.delete(chave));
+  if (memoria.size > 200) memoria.delete(memoria.keys().next().value);
+  return p;
+}
+
+export function limparMemoria() {
+  memoria.clear();
 }
 
 // ---------- linhas (tabela) ----------

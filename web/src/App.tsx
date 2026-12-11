@@ -32,6 +32,7 @@ export default function App() {
     null
   );
   const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [logoOk, setLogoOk] = useState(true); // web/public/logo.png; sem o arquivo, volta ao ícone simples
   const [pasta, setPasta] = useState<EstadoPasta>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; erro?: boolean } | null>(null);
@@ -39,6 +40,12 @@ export default function App() {
   const conferiuPasta = useRef(false);
 
   useEffect(() => localStorage.setItem('gm.aba', aba), [aba]);
+
+  // Os dados mudaram: limpa o que o motor guardou e recarrega as telas
+  function novaVersao() {
+    api.limparCache();
+    setVersao((v) => v + 1);
+  }
 
   async function recarregarContagem() {
     setContagem(await api.pronto());
@@ -54,7 +61,7 @@ export default function App() {
       if (r.houveMudanca || r.status !== 'ok') {
         setAviso({ texto: r.resumo, erro: r.status !== 'ok' });
         await recarregarContagem();
-        setVersao((v) => v + 1);
+        novaVersao();
       } else if (pedirPermissao) {
         setAviso({ texto: 'Dados já estão em dia. Nenhuma alteração na pasta.' });
       }
@@ -81,7 +88,7 @@ export default function App() {
       const r: any = await importarArquivosEscolhidos(files, setProgresso);
       setAviso({ texto: r.resumo, erro: r.status !== 'ok' });
       await recarregarContagem();
-      setVersao((v) => v + 1);
+      novaVersao();
     } catch (e: any) {
       setAviso({ texto: e.message, erro: true });
     } finally {
@@ -93,7 +100,7 @@ export default function App() {
     setAviso(null);
     try {
       await recarregarContagem();
-      setVersao((v) => v + 1);
+      novaVersao();
     } catch (e: any) {
       setAviso({ texto: e.message, erro: true });
     }
@@ -141,15 +148,42 @@ export default function App() {
   function abrirIa() {
     setIaMontada(true);
     setIaAberta(true);
+    // no celular, o botão "voltar" do aparelho fecha o assistente em vez de sair do site
+    history.pushState({ ia: true }, '');
   }
+  function fecharIa() {
+    if (history.state?.ia) history.back();
+    else setIaAberta(false);
+  }
+  useEffect(() => {
+    const voltar = () => setIaAberta(false);
+    window.addEventListener('popstate', voltar);
+    return () => window.removeEventListener('popstate', voltar);
+  }, []);
+  useEffect(() => {
+    if (!iaAberta) return;
+    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && fecharIa();
+    window.addEventListener('keydown', tecla);
+    document.body.classList.add('ia-aberta');
+    return () => {
+      window.removeEventListener('keydown', tecla);
+      document.body.classList.remove('ia-aberta');
+    };
+  }, [iaAberta]);
 
   return (
     <div className="app">
       <header className="topo">
         <div className="marca">
-          <span className="logo" aria-hidden>
-            ▮
-          </span>
+          {logoOk ? (
+            <span className="logo-empresa">
+              <img src="./logo.png" alt="WSA Automação Industrial" onError={() => setLogoOk(false)} />
+            </span>
+          ) : (
+            <span className="logo" aria-hidden>
+              ▮
+            </span>
+          )}
           Gestão de Marcas
         </div>
         <nav className="abas" role="tablist">
@@ -169,7 +203,7 @@ export default function App() {
             {usuario ? usuario.email.split('@')[0] : 'Entrar'}
           </button>
           <button className="botao primario" onClick={abrirPainel}>
-            Atualizar dados
+            Atualizar<span className="so-desktop"> dados</span>
           </button>
         </div>
       </header>
@@ -241,15 +275,15 @@ export default function App() {
             onReimportar={() => atualizar(true, 'reimportação completa', true)}
             onApagado={async () => {
               await recarregarContagem();
-              setVersao((v) => v + 1);
+              novaVersao();
             }}
           />
         )}
       </dialog>
 
       {!iaAberta && (
-        <button className="ia-flutuante" onClick={abrirIa} title="Pergunte sobre os dados">
-          <span aria-hidden>✦</span> Assistente IA
+        <button className="ia-flutuante" onClick={abrirIa} title="Pergunte sobre os dados" aria-label="Assistente IA">
+          <span aria-hidden>✦</span> <span className="ia-rotulo">Assistente IA</span>
         </button>
       )}
       {iaMontada && (
@@ -257,10 +291,10 @@ export default function App() {
           <div className="ia-popup-topo">
             <b>✦ Assistente IA</b>
             <div>
-              <button className="botao link" onClick={() => setIaGrande((g) => !g)} title={iaGrande ? 'Diminuir' : 'Aumentar'}>
+              <button className="botao link ia-aumentar" onClick={() => setIaGrande((g) => !g)} title={iaGrande ? 'Diminuir' : 'Aumentar'}>
                 {iaGrande ? '⤡' : '⤢'}
               </button>
-              <button className="fechar" onClick={() => setIaAberta(false)} aria-label="Fechar assistente">
+              <button className="fechar ia-fechar" onClick={fecharIa} aria-label="Fechar assistente">
                 ×
               </button>
             </div>

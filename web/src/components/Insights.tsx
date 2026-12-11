@@ -11,9 +11,7 @@ const NIVEIS: Record<string, { icone: string; rotulo: string }> = {
 export default function Insights({ itens, contexto = [] }: { itens: any[] | null; contexto?: string[] }) {
   const [aberto, setAberto] = useState<any>(null);
   return (
-    <section className="cartao insights">
-      <h3>Insights</h3>
-      <p className="sutil pequeno">Calculados automaticamente com os filtros acima. Clique num insight para ver a lista completa e baixar em Excel.</p>
+    <div className="insights">
       {!itens ? (
         <p className="sutil">Calculando…</p>
       ) : !itens.length ? (
@@ -65,6 +63,6 @@ export default function Insights({ itens, contexto = [] }: { itens: any[] | null
         </div>
       )}
       {aberto && <InsightDetalhe insight={aberto} contexto={contexto} onFechar={() => setAberto(null)} />}
-    </section>
+    </div>
   );
 }

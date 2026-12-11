@@ -29,6 +29,7 @@ interface Props {
 
 export default function Filtros({ meta, opcoes, filtro, onChange }: Props) {
   const [busca, setBusca] = useState(filtro.busca ?? '');
+  const [maisFiltros, setMaisFiltros] = useState(false); // no celular os filtros ficam recolhidos
   useEffect(() => {
     const t = setTimeout(() => {
       if ((filtro.busca ?? '') !== busca) onChange({ ...filtro, busca });
@@ -41,7 +42,7 @@ export default function Filtros({ meta, opcoes, filtro, onChange }: Props) {
   const qtdFiltros = Object.values(filtro.campos ?? {}).filter((v) => v.length).length + (filtro.busca ? 1 : 0);
 
   return (
-    <section className="filtros" aria-label="Filtros">
+    <section className={`filtros ${maisFiltros ? 'mostrar' : ''}`} aria-label="Filtros">
       <div className="linha-filtros">
         <div className="periodo">
           <div className="presets" role="group" aria-label="Período">
@@ -61,12 +62,15 @@ export default function Filtros({ meta, opcoes, filtro, onChange }: Props) {
           </label>
         </div>
       </div>
-      <div className="linha-filtros">
+      <button className="botao filtros-alternar" onClick={() => setMaisFiltros((m) => !m)} aria-expanded={maisFiltros}>
+        {maisFiltros ? 'Esconder filtros ▴' : `Filtros${qtdFiltros ? ` (${qtdFiltros})` : ''} e busca ▾`}
+      </button>
+      <div className="linha-filtros filtros-campos">
         {meta.filtros.map((f: any) => (
           <MultiSelect
             key={f.campo}
             rotulo={f.rotulo}
-            opcoes={opcoes?.[f.campo] ?? f.opcoes}
+            opcoes={opcoes?.[f.campo] ?? []}
             selecionados={filtro.campos?.[f.campo] ?? []}
             onChange={(vals) => onChange({ ...filtro, campos: { ...filtro.campos, [f.campo]: vals } })}
           />
@@ -84,7 +88,7 @@ export default function Filtros({ meta, opcoes, filtro, onChange }: Props) {
           </button>
         )}
       </div>
-      <div className="sutil pequeno">
+      <div className="sutil pequeno filtros-nota">
         Dados de {dataBR(meta.min)} a {dataBR(meta.max)} · os filtros valem para todos os números, gráficos, insights, tabela e para as opções dos outros filtros · comparações contra o mesmo período do ano anterior
       </div>
     </section>
