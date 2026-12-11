@@ -12,6 +12,7 @@ export interface UsuarioAdmin {
   ativo: boolean | null;
   alterado_em: string | null;
   alterado_por: string | null;
+  vendedor: string | null; // nome do vendedor nas planilhas (aba Meta)
 }
 
 export interface Nivel {
@@ -41,6 +42,9 @@ export const listarRegistro = async () =>
 
 export async function definirAcesso(usuario: string, nivel: string, ativo: boolean) {
   ok(await supabase.rpc('admin_definir_acesso', { usuario, nivel, ativo }));
+}
+export async function definirVendedor(usuario: string, vendedor: string) {
+  ok(await supabase.rpc('admin_definir_vendedor', { usuario, vendedor }));
 }
 export async function removerAcesso(usuario: string) {
   ok(await supabase.rpc('admin_remover_acesso', { usuario }));

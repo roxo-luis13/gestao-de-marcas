@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { PERMISSOES, Usuario } from '../auth';
 import { dataHora } from '../formato';
+import { api } from '../api';
 import {
   definirAcesso,
+  definirVendedor,
   excluirNivel,
   excluirUsuario,
   listarNiveis,
@@ -89,6 +91,14 @@ type Rodar = (fn: () => Promise<unknown>, afetaEu?: boolean) => void;
 
 function Usuarios({ lista, niveis, eu, ocupado, rodar }: { lista: UsuarioAdmin[] | null; niveis: Nivel[]; eu: string; ocupado: boolean; rodar: Rodar }) {
   const [busca, setBusca] = useState('');
+  // nomes de vendedor que aparecem nas notas fiscais (para ligar cada login ao seu vendedor na aba Meta)
+  const [vendedores, setVendedores] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .opcoes('notas', {})
+      .then((o) => setVendedores((o.vendedor ?? []).map((x) => x.valor).filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR'))))
+      .catch(() => {});
+  }, []);
   if (!lista) return <div className="vazio">Carregando…</div>;
   const b = busca.trim().toLowerCase();
   const filtrada = b ? lista.filter((u) => u.email.toLowerCase().includes(b) || (u.nivel ?? 'aguardando').toLowerCase().includes(b)) : lista;
@@ -98,7 +108,13 @@ function Usuarios({ lista, niveis, eu, ocupado, rodar }: { lista: UsuarioAdmin[]
       <p className="sutil">
         Quem cria uma conta fica <b>aguardando</b> e não vê nada até você escolher um nível. <b>Bloquear</b> mantém o nível guardado, mas a pessoa deixa
         de ver tudo. <b>Excluir conta</b> apaga o login (a pessoa pode se cadastrar de novo e volta a ficar aguardando).
+        Em <b>Vendedor</b>, escolha o nome da pessoa nas planilhas: na aba Meta, quem não edita metas vê só a meta geral e a desse vendedor.
       </p>
+      <datalist id="vendedores-notas">
+        {vendedores.map((v) => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
       <input type="search" placeholder="Buscar por e-mail ou nível…" value={busca} onChange={(e) => setBusca(e.target.value)} />
       <div className="tabela-rolagem">
         <table className="tabela-acessos">
@@ -106,6 +122,7 @@ function Usuarios({ lista, niveis, eu, ocupado, rodar }: { lista: UsuarioAdmin[]
             <tr>
               <th>E-mail</th>
               <th>Nível</th>
+              <th>Vendedor</th>
               <th>Situação</th>
               <th>Último acesso</th>
               <th>Criada em</th>
@@ -136,6 +153,22 @@ function Usuarios({ lista, niveis, eu, ocupado, rodar }: { lista: UsuarioAdmin[]
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    {u.nivel_id ? (
+                      <input
+                        className="campo-vendedor"
+                        list="vendedores-notas"
+                        defaultValue={u.vendedor ?? ''}
+                        placeholder="— nenhum —"
+                        disabled={ocupado}
+                        aria-label={`Vendedor de ${u.email}`}
+                        onBlur={(e) => e.target.value.trim() !== (u.vendedor ?? '') && rodar(() => definirVendedor(u.id, e.target.value.trim()), souEu)}
+                        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                      />
+                    ) : (
+                      <span className="sutil">—</span>
+                    )}
                   </td>
                   <td>
                     {!u.nivel_id ? (
