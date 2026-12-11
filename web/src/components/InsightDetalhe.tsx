@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { moedaCentavos, numero, pct, dataBR } from '../formato';
 import { baixarExcel, type ListaInsight } from '../excel';
+import { useEditarSituacao } from '../situacao';
 
 const POR_PAGINA = 200;
 // o texto do card termina com "Maiores:" (os destaques); na lista completa isso não faz sentido
@@ -30,6 +31,8 @@ export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
   const [mostrar, setMostrar] = useState(POR_PAGINA);
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const editar = useEditarSituacao();
+  const colProposta = editar ? colunas.findIndex((c) => c.nome === 'Proposta') : -1; // listas de propostas: abrir para alterar a situação
 
   useEffect(() => {
     ref.current?.showModal();
@@ -92,6 +95,7 @@ export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
           </button>
         </div>
         {erro && <div className="faixa erro">{erro}</div>}
+        {colProposta >= 0 && <p className="sutil pequeno">Clique no número de uma proposta para ver o histórico e alterar a situação.</p>}
         <div className="detalhe-tabela">
           <table>
             <thead>
@@ -109,7 +113,13 @@ export default function InsightDetalhe({ insight, contexto, onFechar }: Props) {
                 <tr key={k}>
                   {colunas.map((c, i) => (
                     <td key={i} className={c.tipo === 'texto' ? '' : 'num'} title={c.tipo === 'texto' && l[i] ? String(l[i]) : undefined}>
-                      {formatar(l[i], c.tipo)}
+                      {i === colProposta && l[i] ? (
+                        <button className="celula-editar" onClick={() => editar!(String(l[i]))} title="Ver e alterar a situação desta proposta">
+                          {formatar(l[i], c.tipo)} <span className="lapis" aria-hidden>✎</span>
+                        </button>
+                      ) : (
+                        formatar(l[i], c.tipo)
+                      )}
                     </td>
                   ))}
                 </tr>

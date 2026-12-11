@@ -224,7 +224,7 @@ export async function linhas(tipo, f, { pagina = 1, porPagina = 50, ordem = 'dat
   const [cont, dados] = await Promise.all([
     um(`SELECT COUNT(*) AS n FROM ${t.tabela} ${w.sql}`, w.params),
     q(
-      `SELECT ${cols.map((c) => `"${c}"`).join(',')} FROM ${t.tabela} ${w.sql}
+      `SELECT ${cols.map((c) => `"${c}"`).join(',')}${tipo === 'propostas' ? ', situacao_planilha' : ''} FROM ${t.tabela} ${w.sql}
        ORDER BY "${ordem}" ${dir} NULLS LAST, id ${dir} LIMIT ? OFFSET ?`,
       [...w.params, porPagina, (pagina - 1) * porPagina]
     ),

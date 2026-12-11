@@ -54,6 +54,19 @@ repetição e retornos).
 - Quem entrou mas **não está liberado** tem um ToDo só seu, guardado na nuvem.
 - **Sem login**, as tarefas ficam só no navegador.
 
+## Situação das propostas (editável)
+
+A **Situação** vem da coluna `POSSIVEL` das planilhas `geral.prop…`, mas usuários liberados podem alterá-la no site:
+clique na situação de uma linha em **Registros** ou no número da proposta nas listas dos **insights**. A janela
+mostra a situação em vigor, o valor da planilha e o **histórico** completo da proposta.
+
+- A alteração vale na hora para todos os números, gráficos, insights e para o Assistente IA.
+- **Vale a mudança mais recente:** ao importar uma planilha nova, as alterações do site são mantidas. Se a planilha
+  trouxer uma situação **nova** para uma proposta alterada no site (o sistema mudou depois), vale a da planilha.
+- O histórico guarda tudo: alterações do site (quem, quando, observação), mudanças vindas da planilha e quando a
+  planilha substituiu uma alteração do site. Nada é apagado.
+- Escolher de novo o valor da planilha desfaz a alteração do site. Linhas alteradas aparecem com o selo **site**.
+
 ## Visitas
 
 A aba **Visitas** registra as visitas a clientes (só para **usuários liberados**; toda a equipe vê as visitas de todos).
@@ -105,7 +118,7 @@ Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas; `0005` visitas
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas; `0005` visitas; `0006` situação editável com histórico
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)
