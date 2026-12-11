@@ -5,15 +5,17 @@ import Importacoes from './components/Importacoes';
 import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
 import Todo from './components/Todo';
+import Visitas from './components/Visitas';
 import { observarUsuario, atualizarUsuario, Usuario } from './auth';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'todo';
+type Aba = Tipo | 'todo' | 'visitas';
 
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'propostas', rotulo: 'Propostas' },
   { id: 'pedidos', rotulo: 'Pedidos de Venda' },
   { id: 'notas', rotulo: 'Notas Fiscais' },
+  { id: 'visitas', rotulo: 'Visitas' },
   { id: 'todo', rotulo: 'ToDo' },
 ];
 
@@ -228,7 +230,9 @@ export default function App() {
       )}
 
       <main>
-        {aba === 'todo' ? (
+        {aba === 'visitas' ? (
+          <Visitas usuario={usuario} onEntrar={abrirPainel} />
+        ) : aba === 'todo' ? (
           <Todo key={usuario ? `${usuario.id}-${usuario.importador}` : 'local'} usuario={usuario} />
         ) : !contagem ? (
           <div className="vazio">{aviso?.erro ? 'Não foi possível carregar os dados.' : 'Carregando…'}</div>
