@@ -21,11 +21,18 @@ function kpisDe(tipo: Tipo, r: any): Kpi[] {
   if (tipo === 'propostas') {
     return [
       { rotulo: 'Valor em propostas', valor: moedaCurta(a.valor), variacao: varia(a.valor, b.valor) },
-      { rotulo: 'Propostas emitidas', valor: numero(a.documentos), variacao: varia(a.documentos, b.documentos) },
-      { rotulo: 'Conversão (valor)', valor: pct(taxa(a)), dica: 'Ganho ÷ (ganho + perdido)', variacaoPP: taxa(a) != null && taxa(b) != null ? taxa(a)! - taxa(b)! : null },
       { rotulo: 'Ganho (virou pedido)', valor: moedaCurta(a.ganho), variacao: varia(a.ganho, b.ganho) },
+      { rotulo: 'Propostas emitidas', valor: numero(a.documentos), variacao: varia(a.documentos, b.documentos) },
+      {
+        rotulo: 'Conversão (valor)',
+        valor: pct(taxa(a)),
+        dica: 'Ganho ÷ (ganho + perdido)',
+        variacaoPP: taxa(a) != null && taxa(b) != null ? taxa(a)! - taxa(b)! : null,
+        anel: taxa(a),
+        largo: true,
+      },
       { rotulo: 'Sem decisão', valor: moedaCurta(a.aberto), dica: 'Aguardando, projetos, provável etc.' },
-      { rotulo: 'Margem média', valor: pct(a.margem / 100), dica: 'Média da coluna MARGEM ponderada pelo valor' },
+      { rotulo: 'Margem média', valor: pct(a.margem / 100), dica: 'Média da coluna MARGEM ponderada pelo valor', anel: a.margem != null ? a.margem / 100 : null },
     ];
   }
   const base: Kpi[] = [
@@ -38,6 +45,7 @@ function kpisDe(tipo: Tipo, r: any): Kpi[] {
       valor: pct(margem(a)),
       dica: '1 − (custo médio × qtde) ÷ valor',
       variacaoPP: margem(a) != null && margem(b) != null ? margem(a)! - margem(b)! : null,
+      anel: margem(a),
     },
   ];
   if (tipo === 'pedidos') base.push({ rotulo: 'Em aberto', valor: moedaCurta(a.aberto), dica: `${numero(a.docsAbertos)} pedidos com status Aberto no período` });
@@ -67,6 +75,12 @@ const RANKINGS: Record<Tipo, { chave: string; titulo: string; campo?: string }[]
     { chave: 'uf', titulo: 'Por UF', campo: 'uf' },
   ],
 };
+
+function rotuloPeriodo(f: Filtro) {
+  if (!f.de && !f.ate) return 'tudo';
+  if (f.de && f.ate && f.de.slice(0, 4) === f.ate.slice(0, 4) && f.de.slice(5) === '01-01') return f.de.slice(0, 4);
+  return `${dataBR(f.de)} a ${dataBR(f.ate)}`;
+}
 
 const NOME_DOCS: Record<string, string> = { propostas: 'propostas', pedidos: 'pedidos', notas: 'notas fiscais' };
 
@@ -195,6 +209,19 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
       cancelado = true;
     };
   }, [kpis.dados]);
+  // curva do bloco principal (o motor guarda o resultado: a seção "Valor por mês" reaproveita)
+  const [serie, setSerie] = useState<number[] | undefined>();
+  useEffect(() => {
+    if (!filtro || !kpis.dados) return;
+    let cancelado = false;
+    api
+      .mensal(tipo, filtro)
+      .then((m: any[]) => !cancelado && setSerie(m.map((x) => x.valor ?? 0)))
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [kpis.dados]);
 
   if (erroMeta && !meta) return <div className="vazio erro">Erro: {erroMeta}</div>;
   if (!meta || !filtro) return <div className="vazio">Carregando…</div>;
@@ -229,7 +256,7 @@ export default function Painel({ tipo, versao }: { tipo: Tipo; versao: number })
       {erro && <div className="faixa erro">Erro: {erro}</div>}
       {kpis.erro && <div className="faixa erro">Erro: {kpis.erro}</div>}
       <div className={kpis.carregando ? 'carregando' : ''}>
-        {kpis.dados ? <Kpis itens={kpisDe(tipo, kpis.dados)} /> : !kpis.erro && <div className="kpis-esqueleto" aria-label="Carregando números" />}
+        {kpis.dados ? <Kpis itens={kpisDe(tipo, kpis.dados)} serie={serie} periodo={rotuloPeriodo(filtro)} /> : !kpis.erro && <div className="kpis-esqueleto" aria-label="Carregando números" />}
       </div>
       <Secao id="insights" titulo="Insights" dica="Calculados automaticamente com os filtros acima. Clique num insight para ver a lista completa e baixar em Excel.">
         <BlocoInsights {...props} contexto={contexto} />
