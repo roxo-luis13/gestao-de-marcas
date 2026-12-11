@@ -794,3 +794,21 @@ tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--primaria-botao);
 .gaveta .acessos { padding: 0; max-width: none; margin: 0; }
 .gaveta.larga { width: min(1280px, 100vw); }
 @media (max-width: 700px) { .acessos .tabela-rolagem { overflow-x: auto; } }
+
+/* Registros: filtros no cabeçalho de cada coluna */
+.tabela-registros thead { position: sticky; top: 0; z-index: 2; }
+.tabela-registros thead th { position: static; }
+.tabela-registros .filtros-coluna th { cursor: default; padding: 0 6px 8px; font-weight: 400; }
+.filtros-coluna input, .filtros-coluna select { width: 100%; min-width: 70px; box-sizing: border-box; font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie-2); color: var(--texto-1); }
+.filtros-coluna select { color: var(--texto-2); min-width: 130px; }
+.filtros-coluna input::placeholder { color: var(--texto-2); opacity: 0.7; }
+.filtros-coluna .ativo { border-color: var(--primaria); color: var(--texto-1); background: var(--hover); }
+@media (max-width: 700px) {
+  /* no celular a tabela vira cartões: os filtros ficam numa faixa acima deles */
+  .tabela-registros thead { display: block; position: static; }
+  .tabela-registros thead tr:first-child { display: none; }
+  .tabela-registros .filtros-coluna { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--grade); }
+  .tabela-registros .filtros-coluna th { display: block; padding: 0; border: 0; background: none; }
+  .tabela-registros .filtros-coluna th:empty { display: none; }
+  .filtros-coluna input, .filtros-coluna select { font-size: 16px; padding: 8px 10px; }
+}

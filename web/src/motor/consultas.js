@@ -32,6 +32,16 @@ export function montarWhere(tipo, f = {}, { deslocarAnos = 0, semPeriodo = false
     if (temVazio) partes.push(`${c(campo)} IS NULL`);
     cond.push(`(${partes.join(' OR ')})`);
   }
+  // filtros digitados no cabeçalho da tabela de registros: "contém" em qualquer coluna da base
+  if (f.colunas) {
+    const existentes = new Set(todasColunas(tipo).map((x) => x.col));
+    for (const [col, valor] of Object.entries(f.colunas)) {
+      const v = String(valor ?? '').trim();
+      if (!v || !existentes.has(col)) continue;
+      cond.push(`CAST(${c(col)} AS text) ILIKE ?`);
+      params.push(`%${v.replace(/[\\%_]/g, (x) => '\\' + x)}%`);
+    }
+  }
   if (f.busca && String(f.busca).trim()) {
     const termo = `%${String(f.busca).trim()}%`;
     cond.push(`(${t.busca.map((b) => `${c(b)} ILIKE ?`).join(' OR ')})`);
