@@ -6,8 +6,20 @@ import { usePode } from '../permissoes';
 
 const MONETARIAS = new Set(['total', 'unitario', 'custo_medio', 'custo_liq', 'venda_liq', 'frete']);
 
+// Situação / status viram uma etiqueta colorida
+const COLUNAS_ETIQUETA = new Set(['situacao', 'status']);
+export function corEtiqueta(v: string) {
+  const t = v.toLowerCase();
+  if (/pedido|ganh|fatur|conclu|entreg|aprov/.test(t)) return 'ok';
+  if (/perd|cancel|recus|declin/.test(t)) return 'ruim';
+  if (/aguard|abert|pendent|analis|negoci/.test(t)) return 'atencao';
+  if (/projet|prov[aá]vel|or[cç]ament/.test(t)) return 'info';
+  return 'neutra';
+}
+
 function celula(col: any, v: any) {
   if (v == null || v === '') return <span className="sutil">—</span>;
+  if (COLUNAS_ETIQUETA.has(col.col)) return <span className={`etiqueta ${corEtiqueta(String(v))}`}>{v}</span>;
   if (col.tipo === 'data') return dataBR(v);
   if (col.tipo === 'numero') return MONETARIAS.has(col.col) ? moedaCentavos(v) : numero(v);
   return v;
@@ -55,7 +67,7 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
         </div>
       </div>
       <div className="tabela-rolagem">
-        <table>
+        <table className="tabela-registros">
           <thead>
             <tr>
               {colunas.map((c: any) => (
@@ -70,7 +82,12 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
             {res.dados.map((r: any, i: number) => (
               <tr key={i}>
                 {colunas.map((c: any) => (
-                  <td key={c.col} className={c.tipo === 'numero' ? 'num' : ''} title={c.tipo === 'texto' ? r[c.col] ?? '' : undefined}>
+                  <td
+                    key={c.col}
+                    data-rotulo={c.rotulo}
+                    className={`${c.tipo === 'numero' ? 'num' : ''} col-${c.col}`}
+                    title={c.tipo === 'texto' ? r[c.col] ?? '' : undefined}
+                  >
                     {tipo === 'propostas' && c.col === 'situacao' && editar ? (
                       <button className="celula-editar" onClick={() => editar(r.numero)} title="Alterar a situação desta proposta">
                         {celula(c, r[c.col])}

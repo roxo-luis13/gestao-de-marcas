@@ -12,6 +12,25 @@ import Acessos from './components/Acessos';
 import { FormEntrar, FormTrocarSenha } from './components/Conta';
 import { observarUsuario, atualizarUsuario, pode, sair, Permissao, Usuario } from './auth';
 import { UsuarioAtual } from './permissoes';
+import { escolherTema, Tema } from './tema';
+
+function BotaoTema() {
+  const [tema, setTema] = useState<Tema>(() => (document.documentElement.dataset.tema as Tema) || 'escuro');
+  const outro: Tema = tema === 'escuro' ? 'claro' : 'escuro';
+  return (
+    <button
+      className="botao-tema"
+      onClick={() => {
+        escolherTema(outro);
+        setTema(outro);
+      }}
+      title={`Mudar para o tema ${outro}`}
+      aria-label={`Mudar para o tema ${outro}`}
+    >
+      {tema === 'escuro' ? '☀' : '☾'}
+    </button>
+  );
+}
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
 type Aba = Tipo | 'todo' | 'visitas' | 'acessos';
@@ -301,6 +320,7 @@ function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u:
               <span className="giro" aria-hidden /> {progresso}
             </span>
           )}
+          <BotaoTema />
           <button className="botao link" onClick={abrirPainel} title={`${usuario.email} · ${usuario.nivel}`}>
             {usuario.email.split('@')[0]}
           </button>
