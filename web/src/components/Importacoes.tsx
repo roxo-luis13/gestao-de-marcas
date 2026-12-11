@@ -21,13 +21,25 @@ interface Props {
 
 export default function Importacoes({ versao, usuario, onVerificarUsuario, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
   const [d, setD] = useState<any>(null);
+  const [erroLista, setErroLista] = useState<string | null>(null);
   const [aberta, setAberta] = useState<number | null>(null);
 
   useEffect(() => {
-    api.importacoes().then(setD).catch(() => {});
+    setErroLista(null);
+    api
+      .importacoes()
+      .then(setD)
+      .catch((e) => setErroLista(e.message));
   }, [versao]);
 
-  if (!d) return <div className="vazio">Carregando…</div>;
+  // o login aparece mesmo se a lista de arquivos ainda não carregou (ou falhou)
+  if (!d)
+    return (
+      <div className="painel">
+        <Conta usuario={usuario} onVerificar={onVerificarUsuario} />
+        <div className={erroLista ? 'faixa erro' : 'vazio'}>{erroLista ?? 'Carregando…'}</div>
+      </div>
+    );
 
   return (
     <div className="painel">

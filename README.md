@@ -43,9 +43,13 @@ Para tirar a permissão: `delete from importadores where user_id = (select id fr
 ## ToDo
 
 A aba **ToDo** funciona como o Microsoft To Do (Meu dia, Importante, Planejado, listas, subtarefas, prazos,
-repetição e retornos). Sem login, as tarefas ficam só no navegador. **Com login**, ficam na nuvem: só você vê as suas, e
-elas aparecem em qualquer computador em que você entrar. Na primeira vez que você entra, as tarefas que já estavam no
-navegador vão junto para a nuvem.
+repetição e retornos).
+
+- **Usuários liberados** (os mesmos que podem importar) compartilham **as mesmas tarefas**: o que um muda aparece
+  para os outros na hora, sem recarregar. Cada tarefa é gravada separadamente, então duas pessoas mexendo em tarefas
+  diferentes ao mesmo tempo não se atrapalham.
+- Quem entrou mas **não está liberado** tem um ToDo só seu, guardado na nuvem.
+- **Sem login**, as tarefas ficam só no navegador.
 
 ## Assistente IA
 
@@ -83,7 +87,7 @@ Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real)
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)

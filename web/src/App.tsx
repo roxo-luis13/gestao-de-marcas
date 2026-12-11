@@ -193,7 +193,7 @@ export default function App() {
 
       <main>
         {aba === 'todo' ? (
-          <Todo key={usuario?.id ?? 'local'} usuario={usuario} />
+          <Todo key={usuario ? `${usuario.id}-${usuario.importador}` : 'local'} usuario={usuario} />
         ) : !contagem ? (
           <div className="vazio">{aviso?.erro ? 'Não foi possível carregar os dados.' : 'Carregando…'}</div>
         ) : !contagem.configurado ? (

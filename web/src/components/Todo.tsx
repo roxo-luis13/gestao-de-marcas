@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  aplicarEvento,
+  assinarEquipe,
   carregar,
+  carregarEquipe,
+  sincronizarEquipe,
   dataAmigavel,
   EstadoTodo,
   hoje,
@@ -34,8 +38,11 @@ function ordenar(lista: Tarefa[], ordem: Ordem) {
   return r;
 }
 
-export default function Todo({ usuario }: { usuario?: { id: string; email: string } | null }) {
+export default function Todo({ usuario }: { usuario?: { id: string; email: string; importador?: boolean } | null }) {
   const usuarioId = usuario?.id ?? null;
+  // equipe: usuários liberados compartilham as mesmas tarefas; pessoal: só a pessoa vê; local: sem login
+  const modo = !usuario ? 'local' : usuario.importador ? 'equipe' : 'pessoal';
+  const base = useRef<EstadoTodo | null>(null); // última versão já combinada com a nuvem (modo equipe)
   const [estado, setEstado] = useState<EstadoTodo | null>(null);
   const [visao, setVisao] = useState<string>(() => localStorage.getItem('gm.todo.visao') || 'meudia');
   const [selecionada, setSelecionada] = useState<string | null>(null);
@@ -48,18 +55,48 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
   const dia = hoje();
 
   useEffect(() => {
-    carregar(usuarioId)
+    (modo === 'equipe' ? carregarEquipe(usuarioId!) : carregar(usuarioId))
       .then((e) => {
+        base.current = e;
         setEstado(e);
         carregado.current = true;
       })
       .catch((e) => setErro(`Não foi possível abrir as tarefas: ${e.message}`));
   }, []);
 
+  // equipe: alterações feitas pelos outros aparecem na hora
+  useEffect(() => {
+    if (modo !== 'equipe') return;
+    return assinarEquipe(
+      (ev) => {
+        if (base.current) base.current = aplicarEvento(base.current, ev);
+        setEstado((e) => (e ? aplicarEvento(e, ev) : e));
+      },
+      () =>
+        carregarEquipe(usuarioId!)
+          .then((e) => {
+            base.current = e;
+            setEstado(e);
+          })
+          .catch(() => {})
+    );
+  }, []);
+
   // grava logo depois de cada alteração (na nuvem se a pessoa entrou; senão, no navegador)
   useEffect(() => {
     if (!estado || !carregado.current) return;
-    const t = setTimeout(() => salvar(estado, usuarioId).catch((e) => setErro(`Não foi possível salvar: ${e.message}`)), 250);
+    const t = setTimeout(() => {
+      if (modo === 'equipe') {
+        const antes = base.current;
+        base.current = estado;
+        sincronizarEquipe(antes, estado)
+          .then(() => setErro(null))
+          .catch((e) => {
+            base.current = antes; // tenta de novo na próxima alteração
+            setErro(`Não foi possível salvar: ${e.message}`);
+          });
+      } else salvar(estado, usuarioId).catch((e) => setErro(`Não foi possível salvar: ${e.message}`));
+    }, 250);
     return () => clearTimeout(t);
   }, [estado]);
 
@@ -176,7 +213,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
     try {
       const e = JSON.parse(await arquivo.text()) as EstadoTodo;
       if (!Array.isArray(e.listas) || !Array.isArray(e.tarefas)) throw new Error('arquivo não é um backup de tarefas');
-      if (!confirm(`Substituir as tarefas atuais pelas do backup (${e.tarefas.length} tarefas)?`)) return;
+      if (!confirm(`Substituir as tarefas atuais${modo === 'equipe' ? ' (de toda a equipe)' : ''} pelas do backup (${e.tarefas.length} tarefas)?`)) return;
       if (!e.listas.some((l) => l.id === LISTA_PADRAO)) e.listas.unshift({ id: LISTA_PADRAO, nome: 'Tarefas' });
       setEstado({ ...e, versao: 1 });
       setSelecionada(null);
@@ -288,8 +325,10 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           </label>
         </div>
         <p className="todo-onde sutil pequeno">
-          {usuario ? (
-            <>Salvo na nuvem ({usuario.email}): aparece em qualquer computador em que você entrar.</>
+          {modo === 'equipe' ? (
+            <>Compartilhado com a equipe: todos os usuários liberados veem e editam as mesmas tarefas, na hora.</>
+          ) : usuario ? (
+            <>Salvo na nuvem ({usuario.email}), só você vê. Para compartilhar com a equipe, peça para liberarem o seu usuário.</>
           ) : (
             <>Salvo só neste navegador. Entre na aba Importações para guardar na nuvem.</>
           )}
