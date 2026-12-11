@@ -8,16 +8,17 @@ instalar nada.
 
 ## Como usar
 
-- **Quem só consulta:** abre o link. Não precisa entrar nem instalar nada. O botão **Recarregar** busca os dados
-  mais recentes.
+- **Quem só consulta:** abre o link. Não precisa entrar nem instalar nada. Em **Atualizar dados** (no topo) →
+  **Buscar dados mais recentes**, a tela pega o que foi enviado por último.
 - **Quem atualiza os dados** (quem tem as planilhas):
-  1. Na aba **Importações**, clique em **Criar conta** com o seu e-mail e uma senha (só na primeira vez) e depois em
-     **Entrar**.
+  1. Clique em **Entrar** (no topo). No painel que abre, clique em **Criar conta** com o seu e-mail e uma senha (só na
+     primeira vez) e depois em **Entrar**.
   2. O seu usuário precisa ser **liberado para importar** no banco (uma vez só; veja abaixo).
   3. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
      (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
   4. O app lê as planilhas **no seu computador** e envia para o banco só o que mudou. Depois disso, toda vez que você
-     abrir o link logado, ele confere a pasta sozinho. Também dá para clicar em **Atualizar dados** a qualquer momento.
+     abrir o link logado, ele confere a pasta sozinho. Também dá para clicar em **Atualizar dados** → **Atualizar agora**
+     a qualquer momento. O mesmo painel mostra os arquivos no banco e o histórico de importações.
 
 ### Liberar alguém para importar
 
@@ -48,12 +49,14 @@ repetição e retornos).
 - **Usuários liberados** (os mesmos que podem importar) compartilham **as mesmas tarefas**: o que um muda aparece
   para os outros na hora, sem recarregar. Cada tarefa é gravada separadamente, então duas pessoas mexendo em tarefas
   diferentes ao mesmo tempo não se atrapalham.
+- Em cada tarefa dá para marcar **responsáveis** (qualquer usuário liberado). Quem é marcado recebe um aviso na hora e
+  vê a tarefa na lista **Atribuídas a mim**. Os retornos mostram quem registrou.
 - Quem entrou mas **não está liberado** tem um ToDo só seu, guardado na nuvem.
 - **Sem login**, as tarefas ficam só no navegador.
 
 ## Assistente IA
 
-Na aba **Assistente IA** você pergunta em português sobre os dados ("quais clientes pararam de comprar?",
+No botão **Assistente IA** (canto inferior direito, em qualquer tela) você pergunta em português sobre os dados ("quais clientes pararam de comprar?",
 "conversão por vendedor em 2026", "e no ano passado?"). Dá para escolher entre **DeepSeek** (padrão) e **Groq**.
 
 - **Responde só sobre os dados do banco.** Perguntas fora disso são recusadas.
@@ -87,7 +90,7 @@ Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real)
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)

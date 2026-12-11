@@ -6,7 +6,7 @@ import { supabase } from '../auth';
 export type Repetir = '' | 'diario' | 'uteis' | 'semanal' | 'mensal' | 'anual';
 
 export interface Etapa { id: string; titulo: string; concluida: boolean }
-export interface Retorno { id: string; texto: string; em: string }
+export interface Retorno { id: string; texto: string; em: string; por?: string /* id de quem registrou */ }
 export interface Tarefa {
   id: string;
   listaId: string;
@@ -21,6 +21,8 @@ export interface Tarefa {
   notas: string;
   retornos: Retorno[];
   criadaEm: string;
+  responsaveis?: string[]; // ids dos usuários da equipe marcados para fazer a tarefa
+  atribuidaPor?: string; // id de quem marcou por último
 }
 export interface Lista { id: string; nome: string }
 export interface EstadoTodo { versao: 1; listas: Lista[]; tarefas: Tarefa[] }
@@ -216,4 +218,36 @@ export function aplicarEvento(e: EstadoTodo, ev: EventoEquipe): EstadoTodo {
   const listas = e.listas.filter((l) => l.id !== item.id);
   listas.splice(Math.min(item.ordem, listas.length), 0, item.dados);
   return { ...e, listas };
+}
+
+// ---------- membros da equipe (para atribuir tarefas) ----------
+
+export interface Membro {
+  id: string;
+  email: string;
+  nome: string;
+  iniciais: string;
+}
+
+/** "luis.roxo@empresa.com" → "Luis Roxo" */
+export function nomeDeEmail(email: string) {
+  const local = (email.split('@')[0] || email).replace(/[0-9]+$/, '');
+  return (
+    local
+      .split(/[._-]+/)
+      .filter(Boolean)
+      .map((p) => p[0].toUpperCase() + p.slice(1).toLowerCase())
+      .join(' ') || email
+  );
+}
+
+export async function carregarMembros(): Promise<Membro[]> {
+  const { data, error } = await supabase.rpc('membros_equipe');
+  if (error) throw new Error(error.message);
+  return (data as { id: string; email: string }[]).map((m) => {
+    const nome = nomeDeEmail(m.email);
+    const partes = nome.split(' ');
+    const iniciais = (partes[0][0] + (partes.length > 1 ? partes[partes.length - 1][0] : partes[0][1] ?? '')).toUpperCase();
+    return { ...m, nome, iniciais };
+  });
 }

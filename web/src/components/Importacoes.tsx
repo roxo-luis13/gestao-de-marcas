@@ -11,6 +11,9 @@ interface Props {
   versao: number;
   usuario: Usuario | null;
   onVerificarUsuario: () => void;
+  atualizado?: string | null;
+  onAtualizarAgora: () => void;
+  onRecarregar: () => void;
   pasta: EstadoPasta;
   ocupado: boolean;
   onConectar: () => void;
@@ -19,7 +22,7 @@ interface Props {
   onApagado: () => void;
 }
 
-export default function Importacoes({ versao, usuario, onVerificarUsuario, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
+export default function Importacoes({ versao, usuario, onVerificarUsuario, atualizado, onAtualizarAgora, onRecarregar, pasta, ocupado, onConectar, onArquivos, onReimportar, onApagado }: Props) {
   const [d, setD] = useState<any>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [aberta, setAberta] = useState<number | null>(null);
@@ -32,10 +35,44 @@ export default function Importacoes({ versao, usuario, onVerificarUsuario, pasta
       .catch((e) => setErroLista(e.message));
   }, [versao]);
 
+  const acoes = (
+    <section className="cartao atualizar-agora">
+      {usuario?.importador && pasta ? (
+        <>
+          <button className="botao primario grande" onClick={onAtualizarAgora} disabled={ocupado}>
+            Atualizar agora
+          </button>
+          <p className="sutil">
+            Confere a pasta <code>{pasta.nome}</code> neste computador e envia para o banco só o que mudou.
+          </p>
+        </>
+      ) : usuario?.importador && pastaSuportada ? (
+        <>
+          <button className="botao primario grande" onClick={onConectar} disabled={ocupado}>
+            Conectar pasta de origem
+          </button>
+          <p className="sutil">
+            Escolha a pasta <code>C:\Origem</code>. Depois disso, o app confere a pasta sozinho toda vez que você abrir (logado).
+          </p>
+        </>
+      ) : (
+        <>
+          <button className="botao primario grande" onClick={onRecarregar} disabled={ocupado}>
+            Buscar dados mais recentes
+          </button>
+          <p className="sutil">
+            Os dados são enviados por quem cuida das planilhas.{atualizado ? ` Última atualização do banco: ${dataHora(atualizado)}.` : ''}
+          </p>
+        </>
+      )}
+    </section>
+  );
+
   // o login aparece mesmo se a lista de arquivos ainda não carregou (ou falhou)
   if (!d)
     return (
       <div className="painel">
+        {acoes}
         <Conta usuario={usuario} onVerificar={onVerificarUsuario} />
         <div className={erroLista ? 'faixa erro' : 'vazio'}>{erroLista ?? 'Carregando…'}</div>
       </div>
@@ -43,6 +80,7 @@ export default function Importacoes({ versao, usuario, onVerificarUsuario, pasta
 
   return (
     <div className="painel">
+      {acoes}
       <Conta usuario={usuario} onVerificar={onVerificarUsuario} />
 
       <section className="cartao">

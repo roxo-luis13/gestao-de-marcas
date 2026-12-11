@@ -39,8 +39,8 @@ export default function Conta({ usuario, onVerificar }: Props) {
         </p>
         {!usuario.importador && (
           <p className="sutil">
-            Para importar planilhas, peça para liberarem o seu usuário no banco. Depois clique em <b>Verificar de novo</b>. Enquanto isso, o seu ToDo já fica
-            guardado na nuvem.
+            Para importar planilhas, peça para liberarem o seu usuário no banco. Depois clique em <b>Verificar de novo</b>. Enquanto isso, o seu ToDo fica
+            guardado na nuvem, só para você.
           </p>
         )}
         <div className="botoes">
@@ -61,8 +61,7 @@ export default function Conta({ usuario, onVerificar }: Props) {
     <section className="cartao conta">
       <h3>Entrar</h3>
       <p className="sutil">
-        Para <b>ver</b> os dados não precisa entrar. O login serve para <b>importar planilhas</b> (só usuários liberados) e para guardar o seu <b>ToDo</b> na
-        nuvem.
+        Para <b>ver</b> os dados não precisa entrar. O login serve para <b>importar planilhas</b> e usar o <b>ToDo da equipe</b> (usuários liberados).
       </p>
       <form
         className="conta-form"

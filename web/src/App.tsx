@@ -8,21 +8,29 @@ import Todo from './components/Todo';
 import { observarUsuario, atualizarUsuario, Usuario } from './auth';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'importacoes' | 'ia' | 'todo';
+type Aba = Tipo | 'todo';
 
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'propostas', rotulo: 'Propostas' },
   { id: 'pedidos', rotulo: 'Pedidos de Venda' },
   { id: 'notas', rotulo: 'Notas Fiscais' },
-  { id: 'ia', rotulo: 'Assistente IA' },
   { id: 'todo', rotulo: 'ToDo' },
-  { id: 'importacoes', rotulo: 'Importações' },
 ];
 
 export default function App() {
-  const [aba, setAba] = useState<Aba>(() => (localStorage.getItem('gm.aba') as Aba) || 'propostas');
+  const [aba, setAba] = useState<Aba>(() => {
+    const salva = localStorage.getItem('gm.aba') as Aba;
+    return ABAS.some((a) => a.id === salva) ? salva : 'propostas';
+  });
+  const [painelAberto, setPainelAberto] = useState(false); // "Atualizar dados" (importação, login, histórico)
+  const [iaAberta, setIaAberta] = useState(false);
+  const [iaMontada, setIaMontada] = useState(false); // o assistente fica montado depois de aberto: a conversa não se perde
+  const [iaGrande, setIaGrande] = useState(false);
+  const gaveta = useRef<HTMLDialogElement>(null);
   const [versao, setVersao] = useState(0); // muda após importar → recarrega as telas
-  const [contagem, setContagem] = useState<{ configurado: boolean; propostas: number; pedidos: number; notas: number } | null>(null);
+  const [contagem, setContagem] = useState<{ configurado: boolean; propostas: number; pedidos: number; notas: number; atualizado?: string | null } | null>(
+    null
+  );
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [pasta, setPasta] = useState<EstadoPasta>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
@@ -120,6 +128,21 @@ export default function App() {
 
   const semDados = contagem && contagem.propostas + contagem.pedidos + contagem.notas === 0;
 
+  function abrirPainel() {
+    setPainelAberto(true);
+  }
+  useEffect(() => {
+    const d = gaveta.current;
+    if (!d) return;
+    if (painelAberto && !d.open) d.showModal();
+    if (!painelAberto && d.open) d.close();
+  }, [painelAberto]);
+
+  function abrirIa() {
+    setIaMontada(true);
+    setIaAberta(true);
+  }
+
   return (
     <div className="app">
       <header className="topo">
@@ -137,38 +160,17 @@ export default function App() {
           ))}
         </nav>
         <div className="acoes-topo">
-          {progresso ? (
+          {progresso && (
             <span className="progresso" role="status">
               <span className="giro" aria-hidden /> {progresso}
             </span>
-          ) : !usuario?.importador ? (
-            <>
-              {!usuario && (
-                <button className="botao link" onClick={() => setAba('importacoes')} title="Login para importar planilhas e guardar o ToDo na nuvem">
-                  Entrar
-                </button>
-              )}
-              <button className="botao" onClick={recarregar} title="Busca os dados mais recentes do banco">
-                Recarregar
-              </button>
-            </>
-          ) : pasta ? (
-            <>
-              <span className="sutil">Pasta: {pasta.nome}</span>
-              <button className="botao primario" onClick={() => atualizar(true, 'botão Atualizar')}>
-                Atualizar dados
-              </button>
-            </>
-          ) : pastaSuportada ? (
-            <button className="botao primario" onClick={conectar}>
-              Conectar pasta de origem
-            </button>
-          ) : (
-            <label className="botao primario">
-              Escolher arquivos…
-              <input type="file" multiple accept=".xlsx,.xlsm" hidden onChange={(e) => escolherArquivos(e.target.files)} />
-            </label>
           )}
+          <button className="botao link" onClick={abrirPainel} title={usuario ? usuario.email : 'Entrar para importar planilhas e usar o ToDo da equipe'}>
+            {usuario ? usuario.email.split('@')[0] : 'Entrar'}
+          </button>
+          <button className="botao primario" onClick={abrirPainel}>
+            Atualizar dados
+          </button>
         </div>
       </header>
 
@@ -198,20 +200,40 @@ export default function App() {
           <div className="vazio">{aviso?.erro ? 'Não foi possível carregar os dados.' : 'Carregando…'}</div>
         ) : !contagem.configurado ? (
           <div className="vazio">Banco de dados não configurado neste site.</div>
-        ) : semDados && aba !== 'importacoes' ? (
-          <BoasVindas
-            usuario={usuario}
-            pasta={pasta}
-            ocupado={!!progresso}
-            onConectar={conectar}
-            onArquivos={escolherArquivos}
-            onEntrar={() => setAba('importacoes')}
-          />
-        ) : aba === 'importacoes' ? (
+        ) : semDados ? (
+          <BoasVindas usuario={usuario} pasta={pasta} ocupado={!!progresso} onConectar={conectar} onArquivos={escolherArquivos} onEntrar={abrirPainel} />
+        ) : (
+          <Painel key={aba} tipo={aba} versao={versao} />
+        )}
+      </main>
+
+      <dialog ref={gaveta} className="gaveta" onClose={() => setPainelAberto(false)} onClick={(e) => e.target === gaveta.current && setPainelAberto(false)}>
+        <div className="gaveta-topo">
+          <h2>Atualizar dados</h2>
+          <button className="fechar" onClick={() => setPainelAberto(false)} aria-label="Fechar">
+            ×
+          </button>
+        </div>
+        {progresso && (
+          <div className="faixa info" role="status">
+            <span className="giro" aria-hidden /> {progresso}
+          </div>
+        )}
+        {aviso && !progresso && <div className={`faixa ${aviso.erro ? 'erro' : 'ok'}`}>{aviso.texto}</div>}
+        {painelAberto && (
           <Importacoes
             versao={versao}
             usuario={usuario}
             onVerificarUsuario={async () => setUsuario(await atualizarUsuario())}
+            atualizado={contagem?.atualizado}
+            onAtualizarAgora={() => atualizar(true, 'botão Atualizar')}
+            onRecarregar={async () => {
+              setProgresso('Buscando dados…');
+              await recarregar();
+              setProgresso(null);
+              setAviso({ texto: 'Dados atualizados.' });
+              setPainelAberto(false);
+            }}
             pasta={pasta}
             ocupado={!!progresso}
             onConectar={conectar}
@@ -222,12 +244,30 @@ export default function App() {
               setVersao((v) => v + 1);
             }}
           />
-        ) : aba === 'ia' ? (
-          <Assistente versao={versao} />
-        ) : (
-          <Painel key={aba} tipo={aba} versao={versao} />
         )}
-      </main>
+      </dialog>
+
+      {!iaAberta && (
+        <button className="ia-flutuante" onClick={abrirIa} title="Pergunte sobre os dados">
+          <span aria-hidden>✦</span> Assistente IA
+        </button>
+      )}
+      {iaMontada && (
+        <section className={`ia-popup ${iaAberta ? 'aberto' : ''} ${iaGrande ? 'grande' : ''}`} aria-label="Assistente IA" aria-hidden={!iaAberta}>
+          <div className="ia-popup-topo">
+            <b>✦ Assistente IA</b>
+            <div>
+              <button className="botao link" onClick={() => setIaGrande((g) => !g)} title={iaGrande ? 'Diminuir' : 'Aumentar'}>
+                {iaGrande ? '⤡' : '⤢'}
+              </button>
+              <button className="fechar" onClick={() => setIaAberta(false)} aria-label="Fechar assistente">
+                ×
+              </button>
+            </div>
+          </div>
+          <Assistente versao={versao} compacto />
+        </section>
+      )}
     </div>
   );
 }

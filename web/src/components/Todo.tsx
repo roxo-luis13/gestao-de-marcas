@@ -4,6 +4,8 @@ import {
   assinarEquipe,
   carregar,
   carregarEquipe,
+  carregarMembros,
+  Membro,
   sincronizarEquipe,
   dataAmigavel,
   EstadoTodo,
@@ -25,6 +27,7 @@ const INTELIGENTES = [
   { id: 'meudia', nome: 'Meu dia', icone: '☀' },
   { id: 'importante', nome: 'Importante', icone: '★' },
   { id: 'planejado', nome: 'Planejado', icone: '▦' },
+  { id: 'minhas', nome: 'Atribuídas a mim', icone: '👤', soEquipe: true },
 ];
 
 const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -51,6 +54,10 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
   const [verConcluidas, setVerConcluidas] = useState(true);
   const [nova, setNova] = useState('');
   const [erro, setErro] = useState<string | null>(null);
+  const [membros, setMembros] = useState<Membro[]>([]);
+  const [novidade, setNovidade] = useState<{ texto: string; id: string } | null>(null);
+  const eu = usuarioId;
+  const inteligentes = INTELIGENTES.filter((i) => !i.soEquipe || modo === 'equipe');
   const carregado = useRef(false);
   const dia = hoje();
 
@@ -64,11 +71,22 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
       .catch((e) => setErro(`Não foi possível abrir as tarefas: ${e.message}`));
   }, []);
 
+  // equipe: quem pode ser marcado nas tarefas
+  useEffect(() => {
+    if (modo === 'equipe') carregarMembros().then(setMembros).catch(() => {});
+  }, []);
+  const nomeMembro = (id?: string) => membros.find((m) => m.id === id)?.nome ?? 'Alguém';
+
   // equipe: alterações feitas pelos outros aparecem na hora
   useEffect(() => {
     if (modo !== 'equipe') return;
     return assinarEquipe(
       (ev) => {
+        // alguém marcou você numa tarefa: avisa
+        if (ev.tipo === 'gravado' && ev.item.tipo === 'tarefa' && eu && ev.item.dados.responsaveis?.includes(eu)) {
+          const antes = base.current?.tarefas.find((t) => t.id === ev.item.id);
+          if (!antes?.responsaveis?.includes(eu)) setNovidade({ texto: `${ev.item.dados.atribuidaPor ?? ''}|${ev.item.dados.titulo}`, id: ev.item.id });
+        }
         if (base.current) base.current = aplicarEvento(base.current, ev);
         setEstado((e) => (e ? aplicarEvento(e, ev) : e));
       },
@@ -131,7 +149,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
 
   // lista apagada (ou de outro backup): volta para "Meu dia"
   useEffect(() => {
-    if (estado && !INTELIGENTES.some((i) => i.id === visao) && !estado.listas.some((l) => l.id === visao)) setVisao('meudia');
+    if (estado && !inteligentes.some((i) => i.id === visao) && !estado.listas.some((l) => l.id === visao)) setVisao('meudia');
   }, [estado, visao]);
 
   if (erro && !estado) return <div className="vazio erro">{erro}</div>;
@@ -143,7 +161,9 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
         const q = busca.trim().toLowerCase();
         return [t.titulo, t.notas, ...t.etapas.map((s) => s.titulo), ...t.retornos.map((r) => r.texto)].some((x) => x.toLowerCase().includes(q));
       }
-    : visao === 'meudia'
+    : visao === 'minhas'
+      ? (t) => !!eu && !!t.responsaveis?.includes(eu)
+      : visao === 'meudia'
       ? (t) => t.meuDia === dia
       : visao === 'importante'
         ? (t) => t.importante
@@ -151,13 +171,13 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           ? (t) => !!t.prazo
           : (t) => t.listaId === visao;
 
-  const titulo = busca.trim() ? `Busca: “${busca.trim()}”` : INTELIGENTES.find((i) => i.id === visao)?.nome ?? listaNome.get(visao) ?? '';
+  const titulo = busca.trim() ? `Busca: “${busca.trim()}”` : inteligentes.find((i) => i.id === visao)?.nome ?? listaNome.get(visao) ?? '';
   const ordem: Ordem = ordens[visao] ?? (visao === 'planejado' ? 'prazo' : 'criacao');
   const doVisao = estado.tarefas.filter(filtro);
   const abertas = ordenar(doVisao.filter((t) => !t.concluida), ordem);
   const feitas = doVisao.filter((t) => t.concluida).sort((a, b) => (b.concluidaEm ?? '').localeCompare(a.concluidaEm ?? ''));
   const atual = estado.tarefas.find((t) => t.id === selecionada) ?? null;
-  const mostrarLista = busca.trim() || INTELIGENTES.some((i) => i.id === visao);
+  const mostrarLista = busca.trim() || inteligentes.some((i) => i.id === visao);
 
   // "Planejado": agrupado por prazo
   const grupos: { nome: string; itens: Tarefa[] }[] =
@@ -175,7 +195,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
     const tituloNovo = nova.trim();
     if (!tituloNovo) return;
     const extra: Partial<Tarefa> =
-      visao === 'meudia' ? { meuDia: dia } : visao === 'importante' ? { importante: true } : visao === 'planejado' ? { prazo: dia } : {};
+      visao === 'minhas' && eu ? { responsaveis: [eu] } : visao === 'meudia' ? { meuDia: dia } : visao === 'importante' ? { importante: true } : visao === 'planejado' ? { prazo: dia } : {};
     const listaId = listaNome.has(visao) ? visao : LISTA_PADRAO;
     mudar((e) => ({ ...e, tarefas: [novaTarefa(tituloNovo, listaId, extra), ...e.tarefas] }));
     setNova('');
@@ -261,6 +281,18 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
             </div>
           )}
         </div>
+        {modo === 'equipe' && !!t.responsaveis?.length && (
+          <div className="todo-avatares">
+            {t.responsaveis.map((id) => {
+              const m = membros.find((x) => x.id === id);
+              return m ? (
+                <span key={id} className={`todo-avatar ${id === eu ? 'eu' : ''}`} title={m.nome}>
+                  {m.iniciais}
+                </span>
+              ) : null;
+            })}
+          </div>
+        )}
         <button
           className={`todo-estrela ${t.importante ? 'ativa' : ''}`}
           aria-label={t.importante ? 'Tirar de importante' : 'Marcar como importante'}
@@ -280,7 +312,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
       <aside className="todo-lateral cartao">
         <input type="search" className="todo-busca" placeholder="Buscar tarefas…" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <nav>
-          {INTELIGENTES.map((i) => (
+          {inteligentes.map((i) => (
             <button
               key={i.id}
               className={!busca && visao === i.id ? 'ativa' : ''}
@@ -292,7 +324,15 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
               <span className="todo-icone">{i.icone}</span>
               {i.nome}
               <span className="todo-contagem">
-                {pendentes(i.id === 'meudia' ? (t) => t.meuDia === dia : i.id === 'importante' ? (t) => t.importante : (t) => !!t.prazo) || ''}
+                {pendentes(
+                  i.id === 'minhas'
+                    ? (t) => !!eu && !!t.responsaveis?.includes(eu)
+                    : i.id === 'meudia'
+                      ? (t) => t.meuDia === dia
+                      : i.id === 'importante'
+                        ? (t) => t.importante
+                        : (t) => !!t.prazo
+                ) || ''}
               </span>
             </button>
           ))}
@@ -330,7 +370,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           ) : usuario ? (
             <>Salvo na nuvem ({usuario.email}), só você vê. Para compartilhar com a equipe, peça para liberarem o seu usuário.</>
           ) : (
-            <>Salvo só neste navegador. Entre na aba Importações para guardar na nuvem.</>
+            <>Salvo só neste navegador. Clique em <b>Entrar</b>, no topo, para guardar na nuvem.</>
           )}
         </p>
       </aside>
@@ -369,6 +409,27 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           </div>
         </header>
         {erro && <div className="faixa erro">{erro}</div>}
+        {novidade && (
+          <div className="faixa info todo-novidade" role="status">
+            <span>
+              <b>{nomeMembro(novidade.texto.split('|')[0])}</b> marcou você na tarefa <b>{novidade.texto.split('|').slice(1).join('|')}</b>
+            </span>
+            <button
+              className="botao"
+              onClick={() => {
+                setBusca('');
+                setVisao('minhas');
+                setSelecionada(novidade.id);
+                setNovidade(null);
+              }}
+            >
+              Ver
+            </button>
+            <button className="fechar" aria-label="Fechar" onClick={() => setNovidade(null)}>
+              ×
+            </button>
+          </div>
+        )}
         {!busca && (
           <div className="todo-adicionar">
             <span className="todo-icone">+</span>
@@ -419,6 +480,8 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           key={atual.id}
           t={atual}
           listas={estado.listas}
+          membros={modo === 'equipe' ? membros : []}
+          eu={eu}
           onMudar={(fn) => mudarTarefa(atual.id, fn)}
           onConcluir={() => concluir(atual)}
           onApagar={() => {
@@ -436,6 +499,8 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
 function Detalhe({
   t,
   listas,
+  membros,
+  eu,
   onMudar,
   onConcluir,
   onApagar,
@@ -443,6 +508,8 @@ function Detalhe({
 }: {
   t: Tarefa;
   listas: { id: string; nome: string }[];
+  membros: Membro[];
+  eu: string | null;
   onMudar: (fn: (t: Tarefa) => Tarefa) => void;
   onConcluir: () => void;
   onApagar: () => void;
@@ -461,7 +528,7 @@ function Detalhe({
   const addRetorno = () => {
     const texto = retorno.trim();
     if (!texto) return;
-    onMudar((x) => ({ ...x, retornos: [{ id: novoId(), texto, em: new Date().toISOString() }, ...x.retornos] }));
+    onMudar((x) => ({ ...x, retornos: [{ id: novoId(), texto, em: new Date().toISOString(), por: eu ?? undefined }, ...x.retornos] }));
     setRetorno('');
   };
 
@@ -507,6 +574,37 @@ function Detalhe({
           <input placeholder="Adicionar subtarefa" value={etapa} onChange={(e) => setEtapa(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addEtapa()} />
         </div>
       </div>
+
+      {membros.length > 0 && (
+        <div className="todo-bloco">
+          <h4>Responsáveis</h4>
+          <div className="todo-responsaveis">
+            {membros.map((m) => {
+              const marcado = !!t.responsaveis?.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  className={`todo-pessoa ${marcado ? 'ativa' : ''}`}
+                  title={m.email}
+                  aria-pressed={marcado}
+                  onClick={() =>
+                    onMudar((x) => {
+                      const atuais = x.responsaveis ?? [];
+                      const responsaveis = marcado ? atuais.filter((id) => id !== m.id) : [...atuais, m.id];
+                      return { ...x, responsaveis, atribuidaPor: !marcado && m.id !== eu ? (eu ?? undefined) : x.atribuidaPor };
+                    })
+                  }
+                >
+                  <span className="todo-avatar">{m.iniciais}</span>
+                  {m.nome}
+                  {m.id === eu ? ' (você)' : ''}
+                </button>
+              );
+            })}
+          </div>
+          {t.atribuidaPor && t.responsaveis?.length ? <p className="sutil pequeno">Marcado por {membros.find((m) => m.id === t.atribuidaPor)?.nome ?? 'ex-membro'}</p> : null}
+        </div>
+      )}
 
       <div className="todo-bloco">
         <button className={`todo-opcao ${t.meuDia === dia ? 'ativa' : ''}`} onClick={() => onMudar((x) => ({ ...x, meuDia: x.meuDia === dia ? undefined : dia }))}>
@@ -582,6 +680,7 @@ function Detalhe({
               <li key={r.id}>
                 <div className="sutil pequeno">
                   {dataHora(r.em)}
+                  {r.por && membros.length > 0 && ` · ${membros.find((m) => m.id === r.por)?.nome ?? 'ex-membro'}`}
                   <button
                     className="botao link"
                     onClick={() => confirm('Apagar este retorno?') && onMudar((x) => ({ ...x, retornos: x.retornos.filter((y) => y.id !== r.id) }))}

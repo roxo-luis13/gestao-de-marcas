@@ -51,10 +51,10 @@ self.onmessage = async (e) => {
 function amigavel(err) {
   const m = err?.message ?? String(err);
   if (/Não foi possível conectar|Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o banco de dados na nuvem. Verifique a internet e tente de novo.';
-  if (err?.status === 401 && /JWT|token/i.test(m)) return 'Sua sessão expirou. Entre de novo na aba Importações.';
+  if (err?.status === 401 && /JWT|token/i.test(m)) return 'Sua sessão expirou. Entre de novo pelo botão Entrar, no topo.';
   if (err?.status === 401 || /Invalid API key|No API key/i.test(m)) return 'A chave do Supabase configurada no site está errada.';
   if (err?.code === '42501' || /permission denied/i.test(m))
-    return /Sem permissão para importar/.test(m) ? m : 'Sem permissão para isso. Entre na aba Importações com um usuário liberado para importar.';
+    return /Sem permissão para importar/.test(m) ? m : 'Sem permissão para isso. Entre (botão Entrar, no topo) com um usuário liberado para importar.';
   if (/statement timeout|canceling statement/i.test(m)) return 'A consulta demorou demais e foi cancelada. Tente um período menor.';
   return m;
 }
