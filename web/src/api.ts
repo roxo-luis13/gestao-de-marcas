@@ -6,6 +6,7 @@ export interface Filtro {
   ate?: string;
   busca?: string;
   campos?: Record<string, string[]>;
+  colunas?: Record<string, string>; // só a tabela de registros: "contém" por coluna
 }
 
 const worker = new Worker(new URL('./motor/worker.js', import.meta.url), { type: 'module' });

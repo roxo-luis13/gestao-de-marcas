@@ -66,6 +66,15 @@ repetição e retornos).
 - Em cada tarefa dá para marcar **responsáveis** (qualquer usuário com a permissão ToDo). Quem é marcado recebe um aviso na hora e
   vê a tarefa na lista **Atribuídas a mim**. Os retornos mostram quem registrou.
 
+## Filtros da tabela Registros
+
+Logo abaixo do nome de cada coluna em **Registros** há um filtro que vale só para a tabela (e para o Excel exportado dela):
+
+- colunas de texto (número da **Proposta**, do **Pedido**, da **NF**, cliente, produto…): digite parte do valor;
+- colunas com poucos valores (**Operação**, situação, status, UF…): escolha na lista, que mostra quantos registros há de cada.
+
+**Limpar filtros da tabela** desfaz todos de uma vez. No celular, os filtros ficam numa faixa acima dos cartões.
+
 ## Situação das propostas (editável)
 
 A **Situação** vem da coluna `POSSIVEL` das planilhas `geral.prop…`, mas quem tem a permissão *Alterar situação* pode alterá-la no site:
