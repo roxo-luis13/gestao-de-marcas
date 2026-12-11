@@ -6,6 +6,7 @@ import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
 import Todo from './components/Todo';
 import Visitas from './components/Visitas';
+import Metas from './components/Metas';
 import SituacaoProposta from './components/SituacaoProposta';
 import { EditarSituacao } from './situacao';
 import Acessos from './components/Acessos';
@@ -33,10 +34,11 @@ function BotaoTema() {
 }
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'todo' | 'visitas';
+type Aba = 'meta' | Tipo | 'todo' | 'visitas';
 
 // cada aba aparece só para quem tem a permissão dela
 const ABAS: { id: Aba; rotulo: string; permissao: Permissao }[] = [
+  { id: 'meta', rotulo: 'Meta', permissao: 'meta' },
   { id: 'propostas', rotulo: 'Propostas', permissao: 'propostas' },
   { id: 'pedidos', rotulo: 'Pedidos de Venda', permissao: 'pedidos' },
   { id: 'notas', rotulo: 'Notas Fiscais', permissao: 'notas' },
@@ -142,7 +144,8 @@ export default function App() {
 
 function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u: Usuario | null) => void }) {
   const abas = ABAS.filter((a) => pode(usuario, a.permissao));
-  const [abaEscolhida, setAba] = useState<Aba>(() => localStorage.getItem('gm.aba') as Aba);
+  // a aba Meta é a principal: o app sempre abre nela; sem acesso a ela, volta à última aba usada
+  const [abaEscolhida, setAba] = useState<Aba>(() => (pode(usuario, 'meta') ? 'meta' : (localStorage.getItem('gm.aba') as Aba)));
   const aba: Aba = abas.some((a) => a.id === abaEscolhida) ? abaEscolhida : abas[0]?.id;
   const [painelAberto, setPainelAberto] = useState(false); // "Atualizar dados" (importação, login, histórico)
   const [parteGaveta, setParteGaveta] = useState<'dados' | 'acessos'>('dados'); // "Acessos" fica dentro de "Atualizar dados" (só administrador)
@@ -352,6 +355,8 @@ function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u:
       <main>
         {!abas.length ? (
           <div className="vazio">Use o botão Atualizar dados → Acessos para liberar os usuários.</div>
+        ) : aba === 'meta' ? (
+          <Metas key={chaveAcesso} />
         ) : aba === 'visitas' ? (
           <Visitas usuario={usuario} />
         ) : aba === 'todo' ? (

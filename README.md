@@ -31,10 +31,12 @@ Em **Atualizar dados → Acessos** (só para quem tem a permissão *Administrar 
   | Nível | Pode |
   | --- | --- |
   | Administrador | tudo, inclusive usuários e níveis |
-  | Gestor | ver Propostas, Pedidos e Notas, Visitas, ToDo, Assistente IA, atualizar dados, alterar situação, baixar Excel |
-  | Vendedor | ver Propostas e Pedidos, Visitas, ToDo, baixar Excel |
+  | Gestor | ver e preencher Metas, ver Propostas, Pedidos e Notas, Visitas, ToDo, Assistente IA, atualizar dados, alterar situação, baixar Excel |
+  | Vendedor | ver a sua Meta, Propostas e Pedidos, Visitas, ToDo, baixar Excel |
   | Visualizador | só ver Propostas, Pedidos e Notas |
 
+- **Vendedor:** em cada usuário, escolha o nome dele como aparece nas notas fiscais. É isso que liga o login às metas
+  dele na aba Meta.
 - **Histórico:** toda mudança de acesso fica registrada (quem fez, quando e o quê).
 
 O banco não deixa sobrar nenhum administrador a menos, nem que alguém exclua a própria conta.
@@ -50,6 +52,25 @@ O banco não deixa sobrar nenhum administrador a menos, nem que alguém exclua a
 - O Assistente IA manda os resultados das consultas para o provedor de IA escolhido; por isso ele tem uma permissão
   própria. As chaves de IA ficam só no navegador de quem usa.
 - **Nunca** coloque no código a chave *secret* / *service_role* nem a senha do banco.
+
+## Meta
+
+É a primeira aba. O **realizado** é o faturamento das Notas Fiscais de **Revenda** e **Industrialização** (o filtro
+**Operação** escolhe uma, a outra ou as duas). Cada meta é **mensal** e/ou **anual**, e pode ser:
+
+- **geral** da empresa; **por marca** (fornecedor); **por vendedor**; **por marca e vendedor**.
+
+**Painel:** meta do mês (com o ritmo esperado até hoje e a projeção), acumulado do ano, meta do ano com quanto falta
+por mês, gráfico mês a mês (meta, realizado e ano anterior) e as tabelas por marca, vendedor e marca × vendedor, no
+mês, no acumulado ou no ano.
+
+**Preencher metas** (Administrador e Gestor, permissão *Preencher metas*): escolha o tipo, digite a meta anual e use
+**÷12** (partes iguais) ou **Sazonal** (pelo faturamento de cada mês do ano anterior), ou digite mês a mês. Apagar o
+valor apaga a meta. Quando não há meta anual, vale a soma dos meses.
+
+**Quem vê o quê:** Administrador e Gestor veem todas as metas. Os demais níveis com a permissão *Ver a aba Meta* veem a
+meta geral e só as do vendedor ligado ao seu login (em **Acessos → Vendedor**); isso é garantido pelo banco, não só
+pela tela.
 
 ## ToDo
 
@@ -119,17 +140,18 @@ no GitHub**. Ao usar o assistente, as perguntas e os resultados das consultas v�
 
 ## Arquivos de origem
 
-O tipo é reconhecido pelo começo do nome:
+O nome segue o formato `periodo.mês.seção.ano` (ex.: `geral.03.nf.2026.xlsx`). A **seção** diz o tipo:
 
-| Começa com | Vai para |
+| Seção | Vai para |
 |---|---|
-| `geral.prop` | Propostas |
-| `geral.pv` | Pedidos de Venda |
-| `geral.nf` | Notas Fiscais |
+| `prop` | Propostas |
+| `pv` | Pedidos de Venda |
+| `nf` | Notas Fiscais |
 
-O resto do nome (ano, mês) não importa, então `geral.prop2027-01.xlsx` entra sozinho. Precisa ser `.xlsx`
-(arquivos `.xls` antigos devem ser salvos de novo como `.xlsx`). Se a mesma proposta / pedido / NF aparecer em mais
-de um arquivo, vale a versão do arquivo importado por último, sem duplicar.
+O mês pode ser número (`03`) ou nome (`mar`, `março`). Os nomes antigos, que começam com `geral.prop`, `geral.pv` ou
+`geral.nf` (ex.: `geral.prop2027-01.xlsx`), continuam aceitos. Precisa ser `.xlsx` (arquivos `.xls` antigos devem ser
+salvos de novo como `.xlsx`). Os arquivos são importados em ordem de ano e mês (os de nome antigo primeiro); se a mesma
+proposta / pedido / NF aparecer em mais de um arquivo, vale a do arquivo mais recente, sem duplicar.
 
 ## Custos
 

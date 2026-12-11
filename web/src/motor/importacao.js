@@ -2,7 +2,7 @@
 // As gravações passam pelas funções imp_* do banco, que só aceitam quem está logado como importador.
 import ExcelJS from 'exceljs';
 import { q, rpc } from './db.js';
-import { TIPOS, tipoDoArquivo, todasColunas, limpa } from './tipos.js';
+import { TIPOS, tipoDoArquivo, ordemDoArquivo, todasColunas, limpa } from './tipos.js';
 
 const normaliza = (s) =>
   String(s ?? '')
@@ -187,11 +187,11 @@ export async function importar(arquivos, { origem = 'manual', forcar = false, pr
   let feitos = 0;
 
   try {
-    for (const a of [...arquivos].sort((x, y) => x.nome.localeCompare(y.nome))) {
+    for (const a of [...arquivos].sort((x, y) => ordemDoArquivo(x.nome).localeCompare(ordemDoArquivo(y.nome)))) {
       if (!ehExcel(a.nome)) continue;
       const tipo = tipoDoArquivo(a.nome);
       if (!tipo) {
-        detalhes.push({ arquivo: a.nome, situacao: 'ignorado', mensagem: 'Nome não reconhecido (esperado geral.prop / geral.pv / geral.nf)' });
+        detalhes.push({ arquivo: a.nome, situacao: 'ignorado', mensagem: 'Nome não reconhecido (esperado periodo.mês.seção.ano com seção prop, pv ou nf, ou começando com geral.prop / geral.pv / geral.nf)' });
         continue;
       }
       if (!a.buffer) {
@@ -254,7 +254,7 @@ export async function importar(arquivos, { origem = 'manual', forcar = false, pr
     : detalhes.some((d) => d.situacao === 'erro')
       ? `Erro ao importar: ${detalhes.find((d) => d.situacao === 'erro').mensagem}`
       : !detalhes.length
-        ? 'Nenhum arquivo geral.prop / geral.pv / geral.nf encontrado'
+        ? 'Nenhum arquivo de propostas, pedidos ou notas encontrado (periodo.mês.seção.ano com seção prop, pv ou nf)'
         : 'Nenhuma alteração encontrada';
   const resumoFinal = resumo + extra;
 

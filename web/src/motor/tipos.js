@@ -27,6 +27,7 @@ export const TIPOS = {
   propostas: {
     tabela: 'propostas',
     titulo: 'Propostas',
+    secao: 'prop',
     prefixo: /^\s*geral[\s._-]*prop/i, // geral.prop…, geral prop…, geral_prop…
     // Uma proposta (NUMERO, ex.: 121060298/1) pode aparecer em mais de um arquivo:
     // o arquivo importado por último substitui as linhas daquela proposta.
@@ -89,6 +90,7 @@ export const TIPOS = {
   pedidos: {
     tabela: 'pedidos',
     titulo: 'Pedidos de Venda',
+    secao: 'pv',
     prefixo: /^\s*geral[\s._-]*pv/i, // geral.pv…, geral pv…, geral_pv…
     chaveDocumento: ['numero'],
     colunas: [
@@ -134,6 +136,7 @@ export const TIPOS = {
   notas: {
     tabela: 'notas',
     titulo: 'Notas Fiscais',
+    secao: 'nf',
     prefixo: /^\s*geral[\s._-]*nf/i, // geral.nf…, geral nf…, geral_nf…
     chaveDocumento: ['bloco', 'numero'],
     colunas: [
@@ -179,9 +182,39 @@ export const TIPOS = {
   },
 };
 
+/**
+ * Descobre o tipo pelo nome do arquivo. Aceita os dois formatos:
+ *  - antigo: começa com geral.prop / geral.pv / geral.nf (ex.: geral.prop2027-01.xlsx);
+ *  - novo: periodo.mês.seção.ano, com a seção (prop, pv ou nf) como uma das partes
+ *    separadas por ponto, espaço, _ ou - (ex.: geral.03.nf.2026.xlsx).
+ */
 export function tipoDoArquivo(nome) {
   for (const [id, t] of Object.entries(TIPOS)) if (t.prefixo.test(nome)) return id;
-  return null;
+  const partes = String(nome).replace(/\.[^.]+$/, '').toLowerCase().split(/[\s._-]+/);
+  const achados = Object.entries(TIPOS).filter(([, t]) => partes.includes(t.secao));
+  return achados.length === 1 ? achados[0][0] : null;
+}
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/**
+ * Chave para ordenar a importação: arquivos no formato periodo.mês.seção.ano vão em ordem
+ * de ano e mês (o importado por último vence quando a mesma proposta / pedido / NF se repete);
+ * os demais vêm antes, em ordem alfabética.
+ */
+export function ordemDoArquivo(nome) {
+  const partes = String(nome).replace(/\.[^.]+$/, '').toLowerCase().split(/[\s._-]+/);
+  const anos = partes.filter((p) => /^(19|20)\d{2}$/.test(p));
+  if (!anos.length) return `0|${nome.toLowerCase()}`;
+  const ano = anos[anos.length - 1];
+  let mes = 0;
+  for (const p of partes) {
+    if (p === ano) continue;
+    if (/^\d{1,2}$/.test(p) && +p >= 1 && +p <= 12) { mes = +p; break; }
+    const i = MESES.indexOf(p.normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 3));
+    if (i >= 0) { mes = i + 1; break; }
+  }
+  return `1|${ano}|${String(mes).padStart(2, '0')}|${nome.toLowerCase()}`;
 }
 
 export function todasColunas(tipo) {

@@ -25,7 +25,7 @@ function Delta({ v, pp }: { v?: number | null; pp?: number | null }) {
   );
 }
 
-function Anel({ v }: { v: number }) {
+export function Anel({ v }: { v: number }) {
   const p = Math.max(0, Math.min(1, v)) * 100;
   return (
     <svg className="kpi-anel" viewBox="0 0 36 36" aria-hidden>

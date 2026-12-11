@@ -12,6 +12,8 @@ export const supabase = createClient(__SUPABASE_URL__, __SUPABASE_KEY__, {
 
 /** O que cada nível pode ter (a mesma lista do banco, migração 0007). */
 export const PERMISSOES = [
+  { id: 'meta', rotulo: 'Ver a aba Meta (sem editar metas: só a geral e a do próprio vendedor)' },
+  { id: 'editar_metas', rotulo: 'Preencher metas e ver as de todos' },
   { id: 'propostas', rotulo: 'Ver Propostas' },
   { id: 'pedidos', rotulo: 'Ver Pedidos de Venda' },
   { id: 'notas', rotulo: 'Ver Notas Fiscais' },
