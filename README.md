@@ -1,62 +1,70 @@
 # Gestão de Marcas
 
 App para analisar **propostas**, **pedidos de venda** e **notas fiscais**. Os dados ficam num banco Postgres na
-nuvem (**Supabase**, plano gratuito), então qualquer pessoa com o link vê a mesma versão, em qualquer computador, sem
-instalar nada.
+nuvem (**Supabase**, plano gratuito). O acesso exige **login**, e cada pessoa vê só o que o seu **nível de acesso**
+permite.
 
 **Abrir o app:** <https://roxo-luis13.github.io/gestao-de-marcas/> (para importar, use o Google Chrome ou o Microsoft Edge)
 
 ## Como usar
 
-- **Quem só consulta:** abre o link. Não precisa entrar nem instalar nada. Em **Atualizar dados** (no topo) →
-  **Buscar dados mais recentes**, a tela pega o que foi enviado por último.
-- **Quem atualiza os dados** (quem tem as planilhas):
-  1. Clique em **Entrar** (no topo). No painel que abre, clique em **Criar conta** com o seu e-mail e uma senha (só na
-     primeira vez) e depois em **Entrar**.
-  2. O seu usuário precisa ser **liberado para importar** no banco (uma vez só; veja abaixo).
-  3. Clique em **Conectar pasta de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso
-     (escolha **Permitir em todas as visitas** para ele atualizar sozinho).
-  4. O app lê as planilhas **no seu computador** e envia para o banco só o que mudou. Depois disso, toda vez que você
-     abrir o link logado, ele confere a pasta sozinho. Também dá para clicar em **Atualizar dados** → **Atualizar agora**
-     a qualquer momento. O mesmo painel mostra os arquivos no banco e o histórico de importações.
+1. Abra o link e clique em **Criar conta** com o seu e-mail e uma senha (mínimo 8 caracteres). Se chegar um e-mail de
+   confirmação, abra o link dele e depois clique em **Entrar**.
+2. A conta fica **aguardando liberação**: um administrador escolhe o seu nível na aba **Acessos**. Até lá, não aparece
+   nenhum dado.
+3. Depois de liberado, você vê as abas do seu nível. Esqueceu a senha? Na tela de login, escreva o e-mail e clique em
+   **Esqueci a senha**. Para trocar a senha: **Atualizar dados** (no topo) → **Sua conta** → **Trocar senha**.
 
-### Liberar alguém para importar
+**Quem atualiza os dados** (nível com a permissão *Atualizar dados*): clique em **Atualizar dados** → **Conectar pasta
+de origem** e escolha `C:\Origem`. Quando o navegador perguntar, permita o acesso (escolha **Permitir em todas as
+visitas** para ele atualizar sozinho). O app lê as planilhas **no seu computador** e envia para o banco só o que mudou;
+depois disso, toda vez que você abrir o link, ele confere a pasta sozinho.
 
-No painel do Supabase, abra o projeto **gestao-de-marcas** → **SQL Editor** e rode (trocando o e-mail):
+## Níveis de acesso
 
-```sql
-insert into importadores (user_id) select id from auth.users where email = 'pessoa@empresa.com.br';
-```
+Na aba **Acessos** (só para quem tem a permissão *Administrar usuários e níveis*):
 
-Para tirar a permissão: `delete from importadores where user_id = (select id from auth.users where email = '...');`
+- **Usuários:** quem se cadastrou e está aguardando aparece em destaque. Escolha o nível, **bloqueie** (a pessoa
+  deixa de ver tudo, mas o nível fica guardado), **tire o acesso** ou **exclua a conta**.
+- **Níveis de acesso:** crie, altere e exclua níveis, marcando o que cada um pode ver e fazer. Vêm quatro prontos:
+
+  | Nível | Pode |
+  | --- | --- |
+  | Administrador | tudo, inclusive usuários e níveis |
+  | Gestor | ver Propostas, Pedidos e Notas, Visitas, ToDo, Assistente IA, atualizar dados, alterar situação, baixar Excel |
+  | Vendedor | ver Propostas e Pedidos, Visitas, ToDo, baixar Excel |
+  | Visualizador | só ver Propostas, Pedidos e Notas |
+
+- **Histórico:** toda mudança de acesso fica registrada (quem fez, quando e o quê).
+
+O banco não deixa sobrar nenhum administrador a menos, nem que alguém exclua a própria conta.
 
 ## Segurança e privacidade
 
+- **Sem login, o banco não devolve nenhum dado.** A proteção está no próprio banco (RLS do Postgres, migração `0007`):
+  cada tabela confere o nível de quem pede. Esconder as abas na tela é só conforto; mesmo chamando a API direto, quem
+  não tem a permissão não recebe nada.
 - O site usa a chave **publishable** do Supabase, que é pública por natureza (vai dentro de qualquer site) e por isso
-  está no código (`vite.config.js`). Com ela só dá para **ler**: no banco, o papel `anon` não pode gravar, as tabelas
-  têm RLS só com leitura, e as consultas rodam em funções somente leitura.
-- **Gravar** exige login de um usuário que esteja na tabela `importadores`. As gravações passam só pelas funções
-  `imp_*` (veja `migrations/0002`), que conferem isso no próprio banco.
+  está no código (`vite.config.js`). Sozinha, ela não dá acesso a nenhum dado.
+- **Gravar** (importar, alterar situação, visitas, ToDo) passa por funções que conferem a permissão no banco.
+- O Assistente IA manda os resultados das consultas para o provedor de IA escolhido; por isso ele tem uma permissão
+  própria. As chaves de IA ficam só no navegador de quem usa.
 - **Nunca** coloque no código a chave *secret* / *service_role* nem a senha do banco.
-- **Atenção:** quem tiver o link consegue **ler** os dados (não alterar nem apagar). Não divulgue o link fora da
-  equipe.
 
 ## ToDo
 
 A aba **ToDo** funciona como o Microsoft To Do (Meu dia, Importante, Planejado, listas, subtarefas, prazos,
 repetição e retornos).
 
-- **Usuários liberados** (os mesmos que podem importar) compartilham **as mesmas tarefas**: o que um muda aparece
+- Quem tem a permissão **ToDo** compartilha **as mesmas tarefas**: o que um muda aparece
   para os outros na hora, sem recarregar. Cada tarefa é gravada separadamente, então duas pessoas mexendo em tarefas
   diferentes ao mesmo tempo não se atrapalham.
-- Em cada tarefa dá para marcar **responsáveis** (qualquer usuário liberado). Quem é marcado recebe um aviso na hora e
+- Em cada tarefa dá para marcar **responsáveis** (qualquer usuário com a permissão ToDo). Quem é marcado recebe um aviso na hora e
   vê a tarefa na lista **Atribuídas a mim**. Os retornos mostram quem registrou.
-- Quem entrou mas **não está liberado** tem um ToDo só seu, guardado na nuvem.
-- **Sem login**, as tarefas ficam só no navegador.
 
 ## Situação das propostas (editável)
 
-A **Situação** vem da coluna `POSSIVEL` das planilhas `geral.prop…`, mas usuários liberados podem alterá-la no site:
+A **Situação** vem da coluna `POSSIVEL` das planilhas `geral.prop…`, mas quem tem a permissão *Alterar situação* pode alterá-la no site:
 clique na situação de uma linha em **Registros** ou no número da proposta nas listas dos **insights**. A janela
 mostra a situação em vigor, o valor da planilha e o **histórico** completo da proposta.
 
@@ -69,7 +77,7 @@ mostra a situação em vigor, o valor da planilha e o **histórico** completo da
 
 ## Visitas
 
-A aba **Visitas** registra as visitas a clientes (só para **usuários liberados**; toda a equipe vê as visitas de todos).
+A aba **Visitas** registra as visitas a clientes (para quem tem a permissão **Visitas**; todos com ela veem as visitas de todos).
 
 - **Nova visita:** a data vem preenchida com o dia de hoje (dá para mudar). Toque em **Gravar áudio da visita**, fale
   sobre a visita e toque em **Parar**. O texto aparece em *Transcrição* e a IA preenche **resumo, empresa, contato,
@@ -118,7 +126,7 @@ Não mude o plano no painel do Supabase sem querer pagar.
 
 ## Por dentro
 
-- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas; `0005` visitas; `0006` situação editável com histórico
+- `migrations/` — esquema do banco (SQL): `0001` tabelas e leitura pública; `0002` login, importação e ToDo pessoal; `0003` ToDo da equipe (tempo real); `0004` lista de membros para atribuir tarefas; `0005` visitas; `0006` situação editável com histórico; `0007` login obrigatório e níveis de acesso
 - `web/src/motor/` — roda num Web Worker no navegador
   - `db.js` — consultas ao Supabase (funções `consultar` / `consultar_lote`, somente leitura)
   - `importacao.js` — leitura dos Excel (ExcelJS) e envio para o banco sem duplicar (funções `imp_*`)

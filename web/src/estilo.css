@@ -549,3 +549,25 @@ main { padding-bottom: 76px; }
 .situacao-dialogo h4 { margin: 8px 0 0; }
 .situacao-historico { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .situacao-historico li { border-top: 1px solid var(--grade); padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+
+/* Login e telas de espera */
+.tela-entrada { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.entrada-cartao { width: min(460px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.entrada-cartao h2 { margin: 6px 0 0; }
+.entrada-marca { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.entrada-cartao .conta-form { flex-direction: column; align-items: stretch; }
+.entrada-cartao .conta-form input { width: 100%; }
+.tela-entrada .marca-nome { display: inline !important; }
+
+/* Aba Acessos */
+.acessos input[type='search'] { max-width: 360px; }
+.acessos select { background: var(--superficie); color: var(--texto-1); border: 1px solid var(--borda); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.tabela-acessos td { vertical-align: middle; }
+.tabela-acessos tr.pendente td { background: var(--info-fundo); }
+.tabela-acessos .selo-alterada { margin-left: 6px; }
+.acoes-linha { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; }
+.nivel-linha { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.form-nivel { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--borda); border-radius: 10px; }
+.form-nivel fieldset { border: 1px solid var(--grade); border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; padding: 10px; }
+.form-nivel label.marcar { flex-direction: row; align-items: center; gap: 6px; color: var(--texto-1); }
+@media (max-width: 700px) { .nivel-linha { flex-direction: column; } .acoes-linha { justify-content: flex-start; } }

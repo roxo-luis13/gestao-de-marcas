@@ -1,18 +1,11 @@
 import { useState } from 'react';
-import { criarConta, entrar, sair, Usuario } from '../auth';
+import { criarConta, entrar, recuperarSenha, sair, trocarSenha, Usuario } from '../auth';
 
-interface Props {
-  usuario: Usuario | null;
-  onVerificar: () => void;
-}
+type Msg = { texto: string; erro?: boolean } | null;
 
-/** Entrar / criar conta. O login só é preciso para importar planilhas e para guardar o ToDo na nuvem. */
-export default function Conta({ usuario, onVerificar }: Props) {
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
+function useAcao() {
   const [ocupado, setOcupado] = useState(false);
-  const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
-
+  const [msg, setMsg] = useState<Msg>(null);
   async function rodar(fn: () => Promise<void>) {
     setOcupado(true);
     setMsg(null);
@@ -24,45 +17,17 @@ export default function Conta({ usuario, onVerificar }: Props) {
       setOcupado(false);
     }
   }
+  return { ocupado, msg, setMsg, rodar };
+}
 
-  if (usuario) {
-    return (
-      <section className="cartao conta">
-        <h3>Sua conta</h3>
-        <p>
-          Você entrou como <b>{usuario.email}</b>.{' '}
-          {usuario.importador ? (
-            <span className="status-imp ok">✓ liberado para importar</span>
-          ) : (
-            <span className="status-imp rodando">ainda não liberado para importar</span>
-          )}
-        </p>
-        {!usuario.importador && (
-          <p className="sutil">
-            Para importar planilhas, peça para liberarem o seu usuário no banco. Depois clique em <b>Verificar de novo</b>. Enquanto isso, o seu ToDo fica
-            guardado na nuvem, só para você.
-          </p>
-        )}
-        <div className="botoes">
-          {!usuario.importador && (
-            <button className="botao" onClick={onVerificar}>
-              Verificar de novo
-            </button>
-          )}
-          <button className="botao" onClick={() => rodar(sair)} disabled={ocupado}>
-            Sair
-          </button>
-        </div>
-      </section>
-    );
-  }
+/** Formulário de entrar / criar conta / esqueci a senha (usado na tela de login). */
+export function FormEntrar() {
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const { ocupado, msg, setMsg, rodar } = useAcao();
 
   return (
-    <section className="cartao conta">
-      <h3>Entrar</h3>
-      <p className="sutil">
-        Para <b>ver</b> os dados não precisa entrar. O login serve para <b>importar planilhas</b> e usar o <b>ToDo da equipe</b> (usuários liberados).
-      </p>
+    <>
       <form
         className="conta-form"
         onSubmit={(e) => {
@@ -76,7 +41,7 @@ export default function Conta({ usuario, onVerificar }: Props) {
         </label>
         <label>
           Senha
-          <input type="password" autoComplete="current-password" required minLength={6} value={senha} onChange={(e) => setSenha(e.target.value)} />
+          <input type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} />
         </label>
         <div className="botoes">
           <button className="botao primario" type="submit" disabled={ocupado}>
@@ -85,24 +50,111 @@ export default function Conta({ usuario, onVerificar }: Props) {
           <button
             className="botao"
             type="button"
-            disabled={ocupado || !email || senha.length < 6}
-            title="Cria uma conta com este e-mail e esta senha"
-            onClick={() =>
+            disabled={ocupado}
+            title="Cria uma conta com este e-mail e esta senha (mínimo 8 caracteres)"
+            onClick={() => {
+              if (!email || senha.length < 8) return setMsg({ texto: 'Para criar a conta, escreva o e-mail e uma senha com pelo menos 8 caracteres.', erro: true });
               rodar(async () => {
                 const entrou = await criarConta(email, senha);
                 setMsg({
                   texto: entrou
-                    ? 'Conta criada, você já entrou.'
-                    : 'Conta criada. Confirme pelo link que chegou no seu e-mail e depois clique em Entrar.',
+                    ? 'Conta criada. Agora um administrador precisa liberar o seu acesso.'
+                    : 'Conta criada. Confirme pelo link que chegou no seu e-mail e depois clique em Entrar. Um administrador ainda precisa liberar o seu acesso.',
                 });
-              })
-            }
+              });
+            }}
           >
             Criar conta
+          </button>
+          <button
+            className="botao link"
+            type="button"
+            disabled={ocupado}
+            onClick={() =>
+              email
+                ? rodar(async () => {
+                    await recuperarSenha(email);
+                    setMsg({ texto: 'Se este e-mail tiver conta, chega nele um link para criar uma nova senha.' });
+                  })
+                : setMsg({ texto: 'Escreva o seu e-mail acima e clique de novo em “Esqueci a senha”.', erro: true })
+            }
+          >
+            Esqueci a senha
           </button>
         </div>
       </form>
       {msg && <p className={`faixa ${msg.erro ? 'erro' : 'ok'}`}>{msg.texto}</p>}
+    </>
+  );
+}
+
+/** Trocar a senha de quem já entrou (também usado depois do link de "esqueci a senha"). */
+export function FormTrocarSenha({ onPronto }: { onPronto?: () => void }) {
+  const [nova, setNova] = useState('');
+  const [repete, setRepete] = useState('');
+  const { ocupado, msg, setMsg, rodar } = useAcao();
+  return (
+    <form
+      className="conta-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (nova !== repete) return setMsg({ texto: 'As duas senhas não são iguais.', erro: true });
+        rodar(async () => {
+          await trocarSenha(nova);
+          setNova('');
+          setRepete('');
+          setMsg({ texto: 'Senha alterada.' });
+          onPronto?.();
+        });
+      }}
+    >
+      <label>
+        Nova senha (mínimo 8 caracteres)
+        <input type="password" autoComplete="new-password" required minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} />
+      </label>
+      <label>
+        Repita a nova senha
+        <input type="password" autoComplete="new-password" required minLength={8} value={repete} onChange={(e) => setRepete(e.target.value)} />
+      </label>
+      <div className="botoes">
+        <button className="botao primario" type="submit" disabled={ocupado}>
+          Trocar senha
+        </button>
+      </div>
+      {msg && <p className={`faixa ${msg.erro ? 'erro' : 'ok'}`}>{msg.texto}</p>}
+    </form>
+  );
+}
+
+interface Props {
+  usuario: Usuario | null;
+  onVerificar: () => void;
+}
+
+/** Cartão "Sua conta" (no painel lateral). */
+export default function Conta({ usuario, onVerificar }: Props) {
+  const [trocando, setTrocando] = useState(false);
+  const { ocupado, rodar } = useAcao();
+  if (!usuario) return null;
+  return (
+    <section className="cartao conta">
+      <h3>Sua conta</h3>
+      <p>
+        Você entrou como <b>{usuario.email}</b>. Nível de acesso: <b>{usuario.nivel ?? 'nenhum'}</b>
+        {usuario.nivel && !usuario.ativo ? ' (bloqueado)' : ''}.
+      </p>
+      <div className="botoes">
+        <button className="botao" onClick={onVerificar}>
+          Verificar meu acesso de novo
+        </button>
+        <button className="botao" onClick={() => setTrocando((t) => !t)}>
+          {trocando ? 'Cancelar' : 'Trocar senha'}
+        </button>
+        <button className="botao" onClick={() => rodar(sair)} disabled={ocupado}>
+          Sair
+        </button>
+      </div>
+      {trocando && <FormTrocarSenha />}
     </section>
   );
 }
