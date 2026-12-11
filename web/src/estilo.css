@@ -780,3 +780,17 @@ tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--primaria-botao);
   .ia-flutuante { width: auto; height: auto; padding: 10px 15px; font-size: 14px; }
   .ia-flutuante .ia-rotulo { display: inline; }
 }
+
+/* ToDo: arrastar para mudar a ordem de tarefas e subtarefas */
+.todo-alca { flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 2px; margin-left: -4px; color: var(--texto-2); opacity: 0.45; cursor: grab; touch-action: none; user-select: none; font-size: 13px; letter-spacing: -3px; border-radius: 6px; }
+.todo-alca:hover, .todo-alca:focus-visible { opacity: 1; background: var(--hover); outline: none; }
+.todo-item.arrastando, .todo-etapas li.arrastando { position: relative; z-index: 5; opacity: 0.92; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); cursor: grabbing; background: var(--superficie); }
+.todo-item.solta-acima, .todo-etapas li.solta-acima { box-shadow: inset 0 3px 0 var(--primaria); }
+.todo-item.solta-abaixo, .todo-etapas li.solta-abaixo { box-shadow: inset 0 -3px 0 var(--primaria); }
+@media (hover: none) { .todo-alca { opacity: 0.7; font-size: 16px; padding: 0 6px; } }
+
+/* "Atualizar dados": partes Dados e Acessos (Acessos só para o administrador) */
+.gaveta-partes { display: inline-flex; margin: 0 0 14px; }
+.gaveta .acessos { padding: 0; max-width: none; margin: 0; }
+.gaveta.larga { width: min(1280px, 100vw); }
+@media (max-width: 700px) { .acessos .tabela-rolagem { overflow-x: auto; } }

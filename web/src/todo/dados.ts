@@ -23,7 +23,11 @@ export interface Tarefa {
   criadaEm: string;
   responsaveis?: string[]; // ids dos usuários da equipe marcados para fazer a tarefa
   atribuidaPor?: string; // id de quem marcou por último
+  posicao?: number; // ordem escolhida pela pessoa (menor = mais acima); sem valor, a mais recente fica no topo
 }
+
+/** Posição da tarefa na ordem personalizada. */
+export const posicaoDe = (t: Tarefa) => t.posicao ?? -Date.parse(t.criadaEm);
 export interface Lista { id: string; nome: string }
 export interface EstadoTodo { versao: 1; listas: Lista[]; tarefas: Tarefa[] }
 

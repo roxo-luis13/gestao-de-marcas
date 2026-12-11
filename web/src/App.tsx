@@ -33,7 +33,7 @@ function BotaoTema() {
 }
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
-type Aba = Tipo | 'todo' | 'visitas' | 'acessos';
+type Aba = Tipo | 'todo' | 'visitas';
 
 // cada aba aparece só para quem tem a permissão dela
 const ABAS: { id: Aba; rotulo: string; permissao: Permissao }[] = [
@@ -42,7 +42,6 @@ const ABAS: { id: Aba; rotulo: string; permissao: Permissao }[] = [
   { id: 'notas', rotulo: 'Notas Fiscais', permissao: 'notas' },
   { id: 'visitas', rotulo: 'Visitas', permissao: 'visitas' },
   { id: 'todo', rotulo: 'ToDo', permissao: 'todo' },
-  { id: 'acessos', rotulo: 'Acessos', permissao: 'acessos' },
 ];
 
 /** Tela inteira com o logo, para o login e as esperas. */
@@ -117,7 +116,7 @@ export default function App() {
         </div>
       </TelaEntrada>
     );
-  if (!ABAS.some((a) => pode(usuario, a.permissao)))
+  if (!ABAS.some((a) => pode(usuario, a.permissao)) && !pode(usuario, 'acessos'))
     return (
       <TelaEntrada titulo={usuario.nivel ? 'Acesso bloqueado' : 'Aguardando liberação'}>
         <p>
@@ -144,8 +143,9 @@ export default function App() {
 function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u: Usuario | null) => void }) {
   const abas = ABAS.filter((a) => pode(usuario, a.permissao));
   const [abaEscolhida, setAba] = useState<Aba>(() => localStorage.getItem('gm.aba') as Aba);
-  const aba: Aba = abas.some((a) => a.id === abaEscolhida) ? abaEscolhida : abas[0].id;
+  const aba: Aba = abas.some((a) => a.id === abaEscolhida) ? abaEscolhida : abas[0]?.id;
   const [painelAberto, setPainelAberto] = useState(false); // "Atualizar dados" (importação, login, histórico)
+  const [parteGaveta, setParteGaveta] = useState<'dados' | 'acessos'>('dados'); // "Acessos" fica dentro de "Atualizar dados" (só administrador)
   const [iaAberta, setIaAberta] = useState(false);
   const [iaMontada, setIaMontada] = useState(false); // o assistente fica montado depois de aberto: a conversa não se perde
   const [iaGrande, setIaGrande] = useState(false);
@@ -350,8 +350,8 @@ function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u:
       )}
 
       <main>
-        {aba === 'acessos' ? (
-          <Acessos usuario={usuario} onMeuAcessoMudou={async () => setUsuario(await atualizarUsuario())} />
+        {!abas.length ? (
+          <div className="vazio">Use o botão Atualizar dados → Acessos para liberar os usuários.</div>
         ) : aba === 'visitas' ? (
           <Visitas usuario={usuario} />
         ) : aba === 'todo' ? (
@@ -367,20 +367,33 @@ function Aplicativo({ usuario, setUsuario }: { usuario: Usuario; setUsuario: (u:
         )}
       </main>
 
-      <dialog ref={gaveta} className="gaveta" onClose={() => setPainelAberto(false)} onClick={(e) => e.target === gaveta.current && setPainelAberto(false)}>
+      <dialog ref={gaveta} className={`gaveta ${parteGaveta === 'acessos' && pode(usuario, 'acessos') ? 'larga' : ''}`} onClose={() => setPainelAberto(false)} onClick={(e) => e.target === gaveta.current && setPainelAberto(false)}>
         <div className="gaveta-topo">
           <h2>Atualizar dados</h2>
           <button className="fechar" onClick={() => setPainelAberto(false)} aria-label="Fechar">
             ×
           </button>
         </div>
+        {pode(usuario, 'acessos') && (
+          <nav className="abas gaveta-partes" role="tablist">
+            <button role="tab" aria-selected={parteGaveta === 'dados'} className={parteGaveta === 'dados' ? 'ativa' : ''} onClick={() => setParteGaveta('dados')}>
+              Dados
+            </button>
+            <button role="tab" aria-selected={parteGaveta === 'acessos'} className={parteGaveta === 'acessos' ? 'ativa' : ''} onClick={() => setParteGaveta('acessos')}>
+              Acessos
+            </button>
+          </nav>
+        )}
+        {painelAberto && parteGaveta === 'acessos' && pode(usuario, 'acessos') && (
+          <Acessos usuario={usuario} onMeuAcessoMudou={async () => setUsuario(await atualizarUsuario())} />
+        )}
         {progresso && (
           <div className="faixa info" role="status">
             <span className="giro" aria-hidden /> {progresso}
           </div>
         )}
         {aviso && !progresso && <div className={`faixa ${aviso.erro ? 'erro' : 'ok'}`}>{aviso.texto}</div>}
-        {painelAberto && (
+        {painelAberto && (parteGaveta === 'dados' || !pode(usuario, 'acessos')) && (
           <Importacoes
             versao={versao}
             usuario={usuario}
