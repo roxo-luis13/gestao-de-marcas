@@ -231,6 +231,24 @@ export async function importar(arquivos, { origem = 'manual', forcar = false, pr
   }
 
   const importados = detalhes.filter((d) => d.situacao === 'novo' || d.situacao === 'atualizado');
+
+  // Propostas: registra o que a planilha mudou de situação e reaplica as alterações feitas no site (migrations/0006)
+  let extra = '';
+  if (importados.some((d) => d.tipo === 'propostas')) {
+    try {
+      progresso('Mantendo as situações alteradas no site…');
+      const s = await rpc('imp_situacoes', {});
+      const partes = [];
+      if (s?.mudancas_planilha) partes.push(`${s.mudancas_planilha.toLocaleString('pt-BR')} situação(ões) mudaram na planilha`);
+      if (s?.alteracoes_encerradas) partes.push(`${s.alteracoes_encerradas} alteração(ões) do site substituída(s) pela planilha`);
+      if (partes.length) extra = ` · ${partes.join(' · ')}`;
+      detalhes.push({ arquivo: 'Situações das propostas', situacao: 'conferidas', mensagem: `${s?.mudancas_planilha ?? 0} mudança(s) vinda(s) da planilha; ${s?.alteracoes_encerradas ?? 0} alteração(ões) do site substituída(s); as demais alterações do site foram mantidas` });
+    } catch (e) {
+      status = 'com erros';
+      detalhes.push({ situacao: 'erro', mensagem: `Não foi possível reaplicar as situações alteradas no site: ${e.message}` });
+    }
+  }
+
   const resumo = importados.length
     ? `${importados.length} arquivo(s) importado(s), ${importados.reduce((s, d) => s + d.linhas, 0).toLocaleString('pt-BR')} linhas`
     : detalhes.some((d) => d.situacao === 'erro')
@@ -238,7 +256,8 @@ export async function importar(arquivos, { origem = 'manual', forcar = false, pr
       : !detalhes.length
         ? 'Nenhum arquivo geral.prop / geral.pv / geral.nf encontrado'
         : 'Nenhuma alteração encontrada';
+  const resumoFinal = resumo + extra;
 
-  await rpc('imp_fim', { id: idImp, status, resumo, detalhes: JSON.stringify(detalhes) }).catch(() => {});
-  return { status, resumo, detalhes, houveMudanca: importados.length > 0 };
+  await rpc('imp_fim', { id: idImp, status, resumo: resumoFinal, detalhes: JSON.stringify(detalhes) }).catch(() => {});
+  return { status, resumo: resumoFinal, detalhes, houveMudanca: importados.length > 0 };
 }

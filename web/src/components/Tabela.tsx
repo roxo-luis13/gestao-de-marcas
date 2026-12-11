@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, Filtro, Tipo } from '../api';
 import { dataBR, moedaCentavos, numero } from '../formato';
+import { useEditarSituacao } from '../situacao';
 
 const MONETARIAS = new Set(['total', 'unitario', 'custo_medio', 'custo_liq', 'venda_liq', 'frete']);
 
@@ -17,6 +18,7 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
   const [res, setRes] = useState<any>(null);
   const [todasColunas, setTodasColunas] = useState(false);
   const porPagina = 50;
+  const editar = useEditarSituacao();
 
   useEffect(() => setPagina(1), [filtro]);
   useEffect(() => {
@@ -65,7 +67,15 @@ export default function Tabela({ tipo, filtro, versao }: { tipo: Tipo; filtro: F
               <tr key={i}>
                 {colunas.map((c: any) => (
                   <td key={c.col} className={c.tipo === 'numero' ? 'num' : ''} title={c.tipo === 'texto' ? r[c.col] ?? '' : undefined}>
-                    {celula(c, r[c.col])}
+                    {tipo === 'propostas' && c.col === 'situacao' && editar ? (
+                      <button className="celula-editar" onClick={() => editar(r.numero)} title="Alterar a situação desta proposta">
+                        {celula(c, r[c.col])}
+                        {r.situacao_planilha !== undefined && r.situacao !== r.situacao_planilha && <span className="selo-alterada" title={`Na planilha: ${r.situacao_planilha ?? '—'}`}>site</span>}
+                        <span className="lapis" aria-hidden>✎</span>
+                      </button>
+                    ) : (
+                      celula(c, r[c.col])
+                    )}
                   </td>
                 ))}
               </tr>

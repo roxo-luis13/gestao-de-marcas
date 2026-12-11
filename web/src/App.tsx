@@ -6,6 +6,8 @@ import BoasVindas from './components/BoasVindas';
 import Assistente from './components/Assistente';
 import Todo from './components/Todo';
 import Visitas from './components/Visitas';
+import SituacaoProposta from './components/SituacaoProposta';
+import { EditarSituacao } from './situacao';
 import { observarUsuario, atualizarUsuario, Usuario } from './auth';
 import { atualizarDaPasta, conectarPasta, estadoPasta, EstadoPasta, importarArquivosEscolhidos, pastaSuportada } from './pasta';
 
@@ -34,6 +36,7 @@ export default function App() {
     null
   );
   const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [propostaAberta, setPropostaAberta] = useState<string | null>(null); // alterar situação
   const [logoOk, setLogoOk] = useState(true); // web/public/logo.png; sem o arquivo, volta ao ícone simples
   const [pasta, setPasta] = useState<EstadoPasta>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
@@ -174,6 +177,7 @@ export default function App() {
   }, [iaAberta]);
 
   return (
+    <EditarSituacao.Provider value={usuario?.importador ? setPropostaAberta : null}>
     <div className="app">
       <header className="topo">
         <div className="marca">
@@ -306,6 +310,8 @@ export default function App() {
           <Assistente versao={versao} compacto />
         </section>
       )}
+      {propostaAberta && <SituacaoProposta numero={propostaAberta} onFechar={() => setPropostaAberta(null)} onAlterado={novaVersao} />}
     </div>
+    </EditarSituacao.Provider>
   );
 }
