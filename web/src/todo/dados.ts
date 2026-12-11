@@ -119,3 +119,101 @@ export function dataAmigavel(data: string) {
   const dia = DIAS[new Date(`${data}T12:00:00`).getDay()];
   return y === h.slice(0, 4) ? `${dia}, ${d}/${m}` : `${d}/${m}/${y}`;
 }
+
+// ---------- ToDo da equipe (usuários liberados): uma linha por lista/tarefa, em tempo real ----------
+
+interface Item {
+  id: string;
+  tipo: 'lista' | 'tarefa';
+  dados: any;
+  ordem: number;
+}
+export type EventoEquipe = { tipo: 'gravado'; item: Item } | { tipo: 'apagado'; id: string };
+
+// identifica esta aba: os eventos que ela mesma gravou não voltam para ela
+const CLIENTE = novoId();
+
+function itens(e: EstadoTodo | null): Map<string, Item> {
+  const m = new Map<string, Item>();
+  if (!e) return m;
+  e.listas.forEach((l, i) => m.set(l.id, { id: l.id, tipo: 'lista', dados: l, ordem: i }));
+  for (const t of e.tarefas) m.set(t.id, { id: t.id, tipo: 'tarefa', dados: t, ordem: 0 });
+  return m;
+}
+
+function montar(linhas: Item[]): EstadoTodo {
+  const listas = linhas.filter((r) => r.tipo === 'lista').sort((a, b) => a.ordem - b.ordem).map((r) => r.dados);
+  const tarefas = linhas.filter((r) => r.tipo === 'tarefa').map((r) => r.dados);
+  return normalizar({ versao: 1, listas, tarefas });
+}
+
+export async function carregarEquipe(usuarioId: string): Promise<EstadoTodo> {
+  const { data, error } = await supabase.from('todo_itens').select('id, tipo, dados, ordem');
+  if (error) throw new Error(error.message);
+  if (data.length) return montar(data as Item[]);
+  // lista da equipe vazia: começa com o que a pessoa já tinha
+  const proprio = await carregar(usuarioId);
+  await sincronizarEquipe(null, proprio);
+  return proprio;
+}
+
+/** Envia só o que mudou entre "antes" e "depois" (tarefas/listas novas, alteradas ou apagadas). */
+export async function sincronizarEquipe(antes: EstadoTodo | null, depois: EstadoTodo) {
+  const a = itens(antes);
+  const d = itens(depois);
+  const mudados = [...d.values()].filter((x) => {
+    const y = a.get(x.id);
+    return !y || y.ordem !== x.ordem || y.dados !== x.dados;
+  });
+  const apagados = [...a.keys()].filter((id) => !d.has(id));
+  const agora = new Date().toISOString();
+  for (let i = 0; i < mudados.length; i += 500) {
+    const { error } = await supabase
+      .from('todo_itens')
+      .upsert(mudados.slice(i, i + 500).map((x) => ({ ...x, cliente: CLIENTE, atualizado_em: agora })));
+    if (error) throw new Error(error.message);
+  }
+  for (let i = 0; i < apagados.length; i += 500) {
+    const { error } = await supabase.from('todo_itens').delete().in('id', apagados.slice(i, i + 500));
+    if (error) throw new Error(error.message);
+  }
+}
+
+/** Recebe as alterações feitas pelos outros. Devolve a função que para de escutar. */
+export function assinarEquipe(cb: (ev: EventoEquipe) => void, aoReconectar: () => void) {
+  let conectou = false;
+  const canal = supabase
+    .channel('todo-equipe')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'todo_itens' }, (p: any) => {
+      if (p.eventType === 'DELETE') {
+        if (p.old?.id) cb({ tipo: 'apagado', id: p.old.id });
+      } else if (p.new && p.new.cliente !== CLIENTE) {
+        cb({ tipo: 'gravado', item: { id: p.new.id, tipo: p.new.tipo, dados: p.new.dados, ordem: p.new.ordem } });
+      }
+    })
+    .subscribe((status) => {
+      // caiu e voltou: recarrega tudo para não perder nada do que mudou nesse meio-tempo
+      if (status === 'SUBSCRIBED') {
+        if (conectou) aoReconectar();
+        conectou = true;
+      }
+    });
+  return () => {
+    supabase.removeChannel(canal);
+  };
+}
+
+/** Aplica no estado uma alteração que veio de outra pessoa. */
+export function aplicarEvento(e: EstadoTodo, ev: EventoEquipe): EstadoTodo {
+  if (ev.tipo === 'apagado') {
+    return { ...e, listas: e.listas.filter((l) => l.id !== ev.id), tarefas: e.tarefas.filter((t) => t.id !== ev.id) };
+  }
+  const { item } = ev;
+  if (item.tipo === 'tarefa') {
+    const existe = e.tarefas.some((t) => t.id === item.id);
+    return { ...e, tarefas: existe ? e.tarefas.map((t) => (t.id === item.id ? item.dados : t)) : [item.dados, ...e.tarefas] };
+  }
+  const listas = e.listas.filter((l) => l.id !== item.id);
+  listas.splice(Math.min(item.ordem, listas.length), 0, item.dados);
+  return { ...e, listas };
+}
