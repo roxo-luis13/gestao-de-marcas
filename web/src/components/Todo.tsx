@@ -14,15 +14,17 @@ import {
   novaTarefa,
   novoId,
   NOMES_REPETIR,
+  posicaoDe,
   proximoPrazo,
   Repetir,
   salvar,
   somarDias,
   Tarefa,
 } from '../todo/dados';
+import { mover, useArrastar } from '../todo/arrastar';
 
-type Ordem = 'criacao' | 'importancia' | 'prazo' | 'alfabetica';
-const NOMES_ORDEM: Record<Ordem, string> = { criacao: 'Mais recentes', importancia: 'Importância', prazo: 'Prazo', alfabetica: 'Ordem alfabética' };
+type Ordem = 'manual' | 'criacao' | 'importancia' | 'prazo' | 'alfabetica';
+const NOMES_ORDEM: Record<Ordem, string> = { manual: 'Personalizada', criacao: 'Mais recentes', importancia: 'Importância', prazo: 'Prazo', alfabetica: 'Ordem alfabética' };
 const INTELIGENTES = [
   { id: 'meudia', nome: 'Meu dia', icone: '☀' },
   { id: 'importante', nome: 'Importante', icone: '★' },
@@ -37,6 +39,7 @@ function ordenar(lista: Tarefa[], ordem: Ordem) {
   if (ordem === 'alfabetica') r.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
   else if (ordem === 'prazo') r.sort((a, b) => (a.prazo ?? '9999').localeCompare(b.prazo ?? '9999') || b.criadaEm.localeCompare(a.criadaEm));
   else if (ordem === 'importancia') r.sort((a, b) => Number(b.importante) - Number(a.importante) || b.criadaEm.localeCompare(a.criadaEm));
+  else if (ordem === 'manual') r.sort((a, b) => posicaoDe(a) - posicaoDe(b));
   else r.sort((a, b) => b.criadaEm.localeCompare(a.criadaEm));
   return r;
 }
@@ -60,6 +63,8 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
   const inteligentes = INTELIGENTES.filter((i) => !i.soEquipe || modo === 'equipe');
   const carregado = useRef(false);
   const dia = hoje();
+  const moverTarefa = useRef<(de: number, para: number) => void>(() => {});
+  const arrastoTarefas = useArrastar((de, para) => moverTarefa.current(de, para));
 
   useEffect(() => {
     (modo === 'equipe' ? carregarEquipe(usuarioId!) : carregar(usuarioId))
@@ -137,6 +142,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           concluidaEm: undefined,
           prazo: proximoPrazo(t.prazo, t.repetir),
           meuDia: undefined,
+          posicao: undefined,
           etapas: t.etapas.map((s) => ({ ...s, id: novoId(), concluida: false })),
           retornos: [],
           criadaEm: new Date().toISOString(),
@@ -172,7 +178,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           : (t) => t.listaId === visao;
 
   const titulo = busca.trim() ? `Busca: “${busca.trim()}”` : inteligentes.find((i) => i.id === visao)?.nome ?? listaNome.get(visao) ?? '';
-  const ordem: Ordem = ordens[visao] ?? (visao === 'planejado' ? 'prazo' : 'criacao');
+  const ordem: Ordem = ordens[visao] ?? (visao === 'planejado' ? 'prazo' : 'manual');
   const doVisao = estado.tarefas.filter(filtro);
   const abertas = ordenar(doVisao.filter((t) => !t.concluida), ordem);
   const feitas = doVisao.filter((t) => t.concluida).sort((a, b) => (b.concluidaEm ?? '').localeCompare(a.concluidaEm ?? ''));
@@ -190,6 +196,21 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
           { nome: 'Mais tarde', itens: abertas.filter((t) => t.prazo! > somarDias(dia, 7)) },
         ].filter((g) => g.itens.length)
       : [{ nome: '', itens: abertas }];
+
+  // arrastar muda a ordem das tarefas abertas (não vale para "Planejado", que agrupa por prazo, nem para a busca)
+  const podeArrastar = !busca.trim() && visao !== 'planejado' && abertas.length > 1;
+  moverTarefa.current = (de, para) => {
+    const nova = mover(abertas, de, para);
+    // reaproveita as posições das tarefas visíveis, só em outra sequência: as das outras listas não mudam
+    let vals = abertas.map(posicaoDe).sort((a, b) => a - b);
+    if (new Set(vals).size !== vals.length) vals = vals.map((_, i) => vals[0] + i);
+    const pos = new Map(nova.map((t, i) => [t.id, vals[i]]));
+    mudar((e) => ({
+      ...e,
+      tarefas: e.tarefas.map((t) => (pos.has(t.id) && posicaoDe(t) !== pos.get(t.id) ? { ...t, posicao: pos.get(t.id) } : t)),
+    }));
+    if (ordem !== 'manual') setOrdens({ ...ordens, [visao]: 'manual' });
+  };
 
   const adicionar = () => {
     const tituloNovo = nova.trim();
@@ -242,7 +263,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
     }
   };
 
-  const linha = (t: Tarefa) => {
+  const linha = (t: Tarefa, i = -1) => {
     const feitasEtapas = t.etapas.filter((s) => s.concluida).length;
     const info = [
       mostrarLista && t.listaId !== LISTA_PADRAO ? listaNome.get(t.listaId) : null,
@@ -250,8 +271,10 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
       t.etapas.length ? `${feitasEtapas} de ${t.etapas.length}` : null,
     ].filter(Boolean);
     const atrasada = !t.concluida && t.prazo && t.prazo < dia;
+    const v = i >= 0 ? arrastoTarefas.visual(i) : { className: '' };
     return (
-      <li key={t.id} className={`todo-item ${t.concluida ? 'feita' : ''} ${selecionada === t.id ? 'selecionada' : ''}`} onClick={() => setSelecionada(t.id)}>
+      <li key={t.id} className={`todo-item ${t.concluida ? 'feita' : ''} ${selecionada === t.id ? 'selecionada' : ''} ${v.className}`} style={v.style} onClick={() => setSelecionada(t.id)}>
+        {i >= 0 && <span {...arrastoTarefas.alca(i, abertas.length)} />}
         <button
           className="todo-check"
           aria-label={t.concluida ? 'Marcar como não concluída' : 'Concluir'}
@@ -456,7 +479,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
             <div key={g.nome}>
               {g.nome && <h4 className={`todo-grupo ${g.nome === 'Atrasadas' ? 'atrasada' : ''}`}>{g.nome}</h4>}
               <ul>
-                {g.itens.map(linha)}
+                {g.itens.map((t, i) => linha(t, podeArrastar ? i : -1))}
               </ul>
             </div>
           ))}
@@ -467,7 +490,7 @@ export default function Todo({ usuario }: { usuario?: { id: string; email: strin
               </button>
               {verConcluidas && (
                 <ul>
-                  {feitas.map(linha)}
+                  {feitas.map((t) => linha(t))}
                 </ul>
               )}
             </div>
@@ -518,6 +541,7 @@ function Detalhe({
   const [etapa, setEtapa] = useState('');
   const [retorno, setRetorno] = useState('');
   const dia = hoje();
+  const arrastoEtapas = useArrastar((de, para) => onMudar((x) => ({ ...x, etapas: mover(x.etapas, de, para) })));
 
   const addEtapa = () => {
     const titulo = etapa.trim();
@@ -553,8 +577,11 @@ function Detalhe({
       <div className="todo-bloco">
         <h4>Subtarefas</h4>
         <ul className="todo-etapas">
-          {t.etapas.map((s) => (
-            <li key={s.id} className={s.concluida ? 'feita' : ''}>
+          {t.etapas.map((s, i) => {
+            const v = arrastoEtapas.visual(i);
+            return (
+            <li key={s.id} className={`${s.concluida ? 'feita' : ''} ${v.className}`} style={v.style}>
+              {t.etapas.length > 1 && <span {...arrastoEtapas.alca(i, t.etapas.length)} />}
               <button
                 className={`todo-check pequeno ${s.concluida ? 'marcado' : ''}`}
                 onClick={() => onMudar((x) => ({ ...x, etapas: x.etapas.map((y) => (y.id === s.id ? { ...y, concluida: !y.concluida } : y)) }))}
@@ -567,7 +594,8 @@ function Detalhe({
                 ✕
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
         <div className="todo-linha-add">
           <span className="todo-icone">+</span>

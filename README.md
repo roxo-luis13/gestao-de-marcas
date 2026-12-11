@@ -10,7 +10,7 @@ permite.
 
 1. Abra o link e clique em **Criar conta** com o seu e-mail e uma senha (mínimo 8 caracteres). Se chegar um e-mail de
    confirmação, abra o link dele e depois clique em **Entrar**.
-2. A conta fica **aguardando liberação**: um administrador escolhe o seu nível na aba **Acessos**. Até lá, não aparece
+2. A conta fica **aguardando liberação**: um administrador escolhe o seu nível em **Atualizar dados → Acessos**. Até lá, não aparece
    nenhum dado.
 3. Depois de liberado, você vê as abas do seu nível. Esqueceu a senha? Na tela de login, escreva o e-mail e clique em
    **Esqueci a senha**. Para trocar a senha: **Atualizar dados** (no topo) → **Sua conta** → **Trocar senha**.
@@ -22,7 +22,7 @@ depois disso, toda vez que você abrir o link, ele confere a pasta sozinho.
 
 ## Níveis de acesso
 
-Na aba **Acessos** (só para quem tem a permissão *Administrar usuários e níveis*):
+Em **Atualizar dados → Acessos** (só para quem tem a permissão *Administrar usuários e níveis*):
 
 - **Usuários:** quem se cadastrou e está aguardando aparece em destaque. Escolha o nível, **bloqueie** (a pessoa
   deixa de ver tudo, mas o nível fica guardado), **tire o acesso** ou **exclua a conta**.
@@ -55,6 +55,10 @@ O banco não deixa sobrar nenhum administrador a menos, nem que alguém exclua a
 
 A aba **ToDo** funciona como o Microsoft To Do (Meu dia, Importante, Planejado, listas, subtarefas, prazos,
 repetição e retornos).
+
+- **Mudar a ordem:** segure a alça ⋮⋮ à esquerda de uma tarefa ou subtarefa e arraste até o lugar desejado (funciona com o mouse e
+  com o dedo; pelo teclado, setas ↑ e ↓ na alça). A lista passa para a ordem **Personalizada**, que fica gravada junto com as
+  tarefas (no modo equipe, todos veem a mesma sequência). Em **Planejado**, que agrupa por prazo, e na busca não dá para arrastar.
 
 - Quem tem a permissão **ToDo** compartilha **as mesmas tarefas**: o que um muda aparece
   para os outros na hora, sem recarregar. Cada tarefa é gravada separadamente, então duas pessoas mexendo em tarefas
