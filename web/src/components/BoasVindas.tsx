@@ -17,10 +17,10 @@ export default function BoasVindas({ usuario, pasta, ocupado, onConectar, onArqu
         <h2>Ainda não há dados no banco</h2>
         <p>
           O banco na nuvem está conectado, mas vazio. Quem cuida das planilhas entra com o seu usuário e importa os arquivos <code>geral.prop…</code>,{' '}
-          <code>geral.pv…</code> e <code>geral.nf…</code> pela aba <b>Importações</b>.
+          <code>geral.pv…</code> e <code>geral.nf…</code> pelo botão <b>Atualizar dados</b>, no topo.
         </p>
         <button className="botao primario" onClick={onEntrar}>
-          Ir para Importações
+          Atualizar dados
         </button>
       </section>
     );

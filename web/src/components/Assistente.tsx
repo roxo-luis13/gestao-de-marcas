@@ -186,7 +186,8 @@ function RespostaTurno({ t, escrevendo }: { t: Turno; escrevendo?: boolean }) {
   );
 }
 
-export default function Assistente({ versao }: { versao: number }) {
+export default function Assistente({ versao, compacto = false }: { versao: number; compacto?: boolean }) {
+  const [verLateral, setVerLateral] = useState(false); // no popup, a lista de conversas abre por cima
   const [temChave, setTemChave] = useState(!!lerChave());
   const [config, setConfig] = useState(!lerChave());
   const [salvar, setSalvar] = useState(salvarAtivo());
@@ -261,7 +262,7 @@ export default function Assistente({ versao }: { versao: number }) {
   const exibidos = atual?.turnos ?? [];
 
   return (
-    <div className="ia">
+    <div className={`ia ${compacto ? 'compacto' : ''} ${verLateral ? 'com-lateral' : ''}`}>
       <aside className="ia-lateral cartao">
         <button
           className="botao primario"
@@ -269,6 +270,7 @@ export default function Assistente({ versao }: { versao: number }) {
           onClick={() => {
             setAtual(null);
             setTexto('');
+            setVerLateral(false);
           }}
         >
           + Nova conversa
@@ -278,7 +280,10 @@ export default function Assistente({ versao }: { versao: number }) {
           {salvar && !lista.length && <p className="sutil pequeno">As conversas salvas aparecem aqui.</p>}
           {lista.map((c) => (
             <div key={c.id} className={`ia-item ${atual?.id === c.id ? 'ativo' : ''}`}>
-              <button className="ia-item-abrir" disabled={!!emAndamento} onClick={() => setAtual(c)} title={c.titulo}>
+              <button className="ia-item-abrir" disabled={!!emAndamento} onClick={() => {
+                  setAtual(c);
+                  setVerLateral(false);
+                }} title={c.titulo}>
                 <span className="ia-item-titulo">{c.titulo}</span>
                 <span className="sutil pequeno">{dataCurta(c.atualizada)}</span>
               </button>
@@ -341,10 +346,15 @@ export default function Assistente({ versao }: { versao: number }) {
         ) : (
           <>
             <div className="ia-topo">
-              <h3>{atual?.titulo ?? 'Assistente de IA'}</h3>
+              {compacto && (
+                <button className="botao" onClick={() => setVerLateral((v) => !v)} title="Conversas salvas e opções" aria-expanded={verLateral}>
+                  ☰
+                </button>
+              )}
+              <h3>{atual?.titulo ?? (compacto ? 'Nova conversa' : 'Assistente de IA')}</h3>
               {atual && atual.turnos.length > 0 && (
-                <button className="botao" onClick={() => baixarMarkdown(atual)} disabled={!!emAndamento}>
-                  Exportar conversa (.md)
+                <button className="botao" onClick={() => baixarMarkdown(atual)} disabled={!!emAndamento} title="Exportar conversa (.md)">
+                  {compacto ? 'Exportar' : 'Exportar conversa (.md)'}
                 </button>
               )}
             </div>
