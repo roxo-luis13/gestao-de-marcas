@@ -361,7 +361,8 @@ label.botao { cursor: pointer; }
 .todo-retorno-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
 .todo-detalhe-rodape { border-top: 1px solid var(--grade); padding-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 1100px) {
-  .todo, .todo.com-detalhe { grid-template-columns: 1fr; }
+  .todo, .todo.com-detalhe { grid-template-columns: minmax(0, 1fr); }
+  .todo-lateral, .todo-centro { min-width: 0; }
   .todo-lateral, .todo-detalhe { position: static; max-height: none; }
 }
 
@@ -443,12 +444,14 @@ main { padding-bottom: 76px; }
 
   /* filtros: período sempre à mão (rolando de lado); os demais atrás de um botão */
   .filtros { padding: 10px; gap: 8px; }
-  .presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; }
+  .linha-filtros, .periodo { min-width: 0; }
+  .periodo { width: 100%; }
+  .presets { flex: 1 1 100%; min-width: 0; max-width: calc(100% + 20px); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; }
   .presets::-webkit-scrollbar { display: none; }
   .presets .chip { white-space: nowrap; }
   .periodo { gap: 8px; }
-  .periodo .data { flex: 1; min-width: 0; }
-  .periodo .data input { width: 100%; min-width: 0; }
+  .periodo .data { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 4px; }
+  .periodo .data input { flex: 1; width: 0; min-width: 0; padding-left: 6px; padding-right: 4px; }
   .filtros-alternar { display: block; width: 100%; }
   .filtros:not(.mostrar) .filtros-campos, .filtros:not(.mostrar) .filtros-nota { display: none; }
   .filtros-campos .busca { width: 100%; }
@@ -486,3 +489,4 @@ main { padding-bottom: 76px; }
 .logo-empresa { display: inline-flex; align-items: center; background: #fff; border-radius: 6px; padding: 3px 8px; height: 34px; }
 .logo-empresa img { height: 100%; width: auto; display: block; }
 @media (max-width: 700px) { .logo-empresa { height: 28px; padding: 2px 6px; } }
+@media (max-width: 480px) { .marca-nome { display: none; } }

@@ -184,7 +184,7 @@ export default function App() {
               ▮
             </span>
           )}
-          Gestão de Marcas
+          <span className="marca-nome">Gestão de Marcas</span>
         </div>
         <nav className="abas" role="tablist">
           {ABAS.map((a) => (
